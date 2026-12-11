@@ -31,13 +31,13 @@ Godot has no official hub. Engines end up scattered across `Downloads`, `D:\Godo
 
 ### Screenshots
 
-| Projects | Project actions |
+| Project actions | Launch arguments |
 | --- | --- |
-| ![Projects](docs/screenshots/projects.png) | ![Project menu](docs/screenshots/project-menu.png) |
+| ![Project menu](docs/screenshots/project-menu.png) | ![Launch arguments](docs/screenshots/launch-args.png) |
 
-| Launch arguments | Toolchains |
-| --- | --- |
-| ![Launch arguments](docs/screenshots/launch-args.png) | ![Toolchains](docs/screenshots/toolchains.png) |
+Per-platform toolchain tabs, each reporting only its own gaps:
+
+![Toolchains](docs/screenshots/toolchains.png)
 
 ### Per-project launch arguments
 

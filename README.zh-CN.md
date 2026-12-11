@@ -31,13 +31,13 @@ Godot 官方没有 hub。引擎最后都散在 `Downloads`、`D:\Godot`、`Progr
 
 ### 截图
 
-| 项目页 | 行尾操作菜单 |
+| 行尾操作菜单 | 启动参数 |
 | --- | --- |
-| ![项目页](docs/screenshots/projects.png) | ![行尾菜单](docs/screenshots/project-menu.png) |
+| ![行尾菜单](docs/screenshots/project-menu.png) | ![启动参数](docs/screenshots/launch-args.png) |
 
-| 启动参数 | 工具链 |
-| --- | --- |
-| ![启动参数](docs/screenshots/launch-args.png) | ![工具链](docs/screenshots/toolchains.png) |
+分平台工具链页签，每个页签只报自己的缺失：
+
+![工具链](docs/screenshots/toolchains.png)
 
 ### 启动参数怎么用
 
