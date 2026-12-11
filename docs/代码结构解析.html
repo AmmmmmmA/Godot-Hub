@@ -1,0 +1,1256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Godot Hub 代码结构解析</title>
+<style>
+  :root {
+    --bg: #0a0c10;
+    --bg2: #0f1218;
+    --card: #131720;
+    --card2: #171b24;
+    --line: #242a36;
+    --line2: #2f3746;
+    --text: #e7eaf0;
+    --body: #c3c9d4;
+    --muted: #8b93a1;
+    --dim: #646c7a;
+    --blue: #5aa2ff;
+    --blue2: #2f80ed;
+    --teal: #35d0ba;
+    --orange: #f0a44a;
+    --red: #ef6b70;
+    --purple: #a98bfa;
+    --green: #64c983;
+    --mono: "Cascadia Mono", "Consolas", "JetBrains Mono", ui-monospace, monospace;
+    --sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 500px at 10% -10%, rgba(47,128,237,.12), transparent 60%),
+      radial-gradient(800px 400px at 95% 5%, rgba(53,208,186,.07), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre, .mono { font-family: var(--mono); }
+
+  /* ── 顶部导航（sticky，不是 fixed） ── */
+  .nav {
+    position: sticky; top: 0; z-index: 50;
+    backdrop-filter: blur(14px);
+    background: rgba(9,11,15,.82);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-in {
+    max-width: 1180px; margin: 0 auto; padding: 0 28px;
+    height: 56px; display: flex; align-items: center; gap: 10px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; letter-spacing: .4px; white-space: nowrap;
+  }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: linear-gradient(135deg, #2f80ed, #35d0ba);
+    display: grid; place-items: center;
+    font-size: 12px; font-weight: 800; color: #061018;
+  }
+  .brand small { display: block; font-size: 10px; color: var(--muted); letter-spacing: 2px; font-weight: 500; }
+  .nav-links { margin-left: auto; display: flex; gap: 2px; flex-wrap: nowrap; overflow: auto; }
+  .nav-links a {
+    color: var(--muted); font-size: 12px; padding: 7px 10px; border-radius: 7px;
+    white-space: nowrap;
+  }
+  .nav-links a:hover { color: var(--text); background: #171b24; text-decoration: none; }
+
+  /* ── 布局 ── */
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px 90px; }
+  section { padding-top: 70px; scroll-margin-top: 70px; }
+  .sec-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 6px; }
+  .sec-no {
+    font-family: var(--mono); font-size: 12px; color: var(--blue);
+    border: 1px solid rgba(90,162,255,.35); background: rgba(47,128,237,.08);
+    padding: 2px 8px; border-radius: 6px; letter-spacing: 1px;
+  }
+  h2 { font-size: 26px; line-height: 1.35; margin: 0; letter-spacing: -.3px; }
+  .lede { color: var(--muted); margin: 8px 0 24px; max-width: 880px; }
+  h3 { font-size: 17px; margin: 34px 0 10px; color: #eef1f6; }
+  h3 .tag { font-family: var(--mono); font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+  p { margin: 12px 0; color: var(--body); }
+  ul, ol { margin: 10px 0 14px; padding-left: 22px; color: var(--body); }
+  li { margin: 5px 0; }
+  li b, p b { color: var(--text); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; line-height: 1.7; }
+
+  /* ── Hero ── */
+  .hero { padding: 64px 0 20px; display: grid; grid-template-columns: 1.35fr .65fr; gap: 34px; align-items: end; }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 2.4px; color: var(--teal); text-transform: uppercase; }
+  h1 { font-size: clamp(34px, 4.4vw, 54px); line-height: 1.12; letter-spacing: -1.5px; margin: 14px 0 16px; }
+  h1 em { font-style: normal; color: var(--blue); }
+  .hero p { font-size: 15.5px; max-width: 640px; color: var(--muted); }
+  .hero-card {
+    background: linear-gradient(180deg, #151a23, #10141b);
+    border: 1px solid var(--line2); border-radius: var(--radius);
+    padding: 18px 18px 14px;
+  }
+  .hero-card .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed #242a36; font-size: 12px; }
+  .hero-card .row:last-child { border-bottom: 0; }
+  .hero-card .k { color: var(--muted); }
+  .hero-card .v { font-family: var(--mono); color: var(--text); }
+
+  /* ── 通用卡片 / 统计 ── */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 26px 0 4px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .stat .num { font-family: var(--mono); font-size: 22px; color: var(--blue); letter-spacing: -.5px; }
+  .stat .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card h4 { margin: 0 0 6px; font-size: 13.5px; }
+  .card p, .card li { font-size: 12.8px; line-height: 1.75; margin: 6px 0; }
+  .card .ico { font-family: var(--mono); color: var(--teal); font-size: 11px; }
+
+  /* ── 图表 ── */
+  figure {
+    margin: 22px 0 26px;
+    background: linear-gradient(180deg, #0e1117, #0c0f14);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 14px 8px;
+    overflow: hidden;
+  }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption {
+    color: var(--dim); font-size: 11.5px; padding: 8px 4px 2px;
+    display: flex; gap: 8px; align-items: baseline;
+  }
+  figcaption b { color: var(--muted); font-family: var(--mono); font-weight: 600; }
+  .svg-label { font-family: var(--sans); }
+
+  /* ── 代码块 ── */
+  pre {
+    background: #0c1017; border: 1px solid #222936; border-left: 2px solid var(--blue2);
+    border-radius: 9px; padding: 14px 16px; overflow: auto;
+    font-size: 12px; line-height: 1.72; color: #cfd6e2; margin: 14px 0;
+  }
+  pre .c { color: #6c7788; }
+  pre .k { color: #c792ea; }
+  pre .s { color: #9bd18d; }
+  pre .f { color: #82b7ff; }
+  pre .n { color: #f0b46a; }
+  .file-tag {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    margin: 12px 0 -4px;
+  }
+  .file-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+
+  /* ── 表格 ── */
+  .tbl { width: 100%; border-collapse: collapse; margin: 14px 0 8px; font-size: 12.8px; }
+  .tbl th, .tbl td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #222835; vertical-align: top; }
+  .tbl th { color: var(--muted); font-weight: 600; font-size: 11.5px; letter-spacing: .3px; background: #11151c; }
+  .tbl td { color: var(--body); }
+  .tbl td.mono, .tbl th.mono { font-family: var(--mono); font-size: 11.5px; color: #aeb7c6; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl .em { color: var(--text); }
+
+  /* ── 目录树 ── */
+  .tree {
+    background: #0b0f15; border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; overflow: auto; margin: 16px 0;
+    font-family: var(--mono); font-size: 12.3px; line-height: 1.85; color: #b9c1cf;
+  }
+  .tree .d { color: var(--blue); }
+  .tree .f { color: #dfe5ee; }
+  .tree .cm { color: #667085; }
+
+  /* ── 流程条 ── */
+  .pipe { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; margin: 16px 0 6px; }
+  .pipe .step {
+    flex: 1 1 150px; min-width: 130px;
+    background: #121722; border: 1px solid var(--line2); border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .pipe .step .t { font-family: var(--mono); font-size: 11px; color: var(--blue); }
+  .pipe .step .d { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin-top: 3px; }
+  .pipe .arrow { align-self: center; color: var(--dim); font-size: 14px; }
+
+  /* ── 知识点条目 ── */
+  .note-list { display: grid; gap: 10px; margin: 16px 0; }
+  .note {
+    display: grid; grid-template-columns: 42px 1fr; gap: 14px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 13px 16px;
+  }
+  .note .no { font-family: var(--mono); font-size: 11px; color: var(--orange); padding-top: 2px; }
+  .note h4 { margin: 0 0 3px; font-size: 13.5px; }
+  .note p { margin: 2px 0; font-size: 12.8px; color: var(--muted); line-height: 1.7; }
+
+  .callout {
+    border-left: 2px solid var(--orange);
+    background: rgba(240,164,74,.06);
+    padding: 12px 16px; border-radius: 0 8px 8px 0;
+    font-size: 12.8px; color: #d6c3a4; margin: 16px 0;
+  }
+  .callout.blue { border-color: var(--blue); background: rgba(90,162,255,.06); color: #b9cce8; }
+  .callout.red { border-color: var(--red); background: rgba(239,107,112,.06); color: #e6b6b8; }
+
+  .pill-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .pill { font-family: var(--mono); font-size: 11px; padding: 3px 9px; border-radius: 99px; border: 1px solid #303848; color: var(--muted); background: #12161e; }
+  .pill.b { color: var(--blue); border-color: rgba(90,162,255,.35); }
+  .pill.t { color: var(--teal); border-color: rgba(53,208,186,.35); }
+  .pill.o { color: var(--orange); border-color: rgba(240,164,74,.35); }
+
+  .cols { columns: 2; column-gap: 34px; }
+  .cols p, .cols li { break-inside: avoid; }
+
+  footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11.5px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 940px) {
+    .hero { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .grid2 { grid-template-columns: 1fr; }
+    .cols { columns: 1; }
+    .nav-links { display: none; }
+    h2 { font-size: 22px; }
+    .wrap { padding: 0 18px 60px; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-in">
+    <div class="brand">
+      <div class="brand-mark">GH</div>
+      <div>Godot Hub<small>CODE MAP</small></div>
+    </div>
+    <div class="nav-links">
+      <a href="#overview">总览</a>
+      <a href="#skeleton">工程骨架</a>
+      <a href="#arch">三进程</a>
+      <a href="#tree">目录地图</a>
+      <a href="#main">主进程</a>
+      <a href="#ipc">IPC 协议</a>
+      <a href="#flows">核心流程</a>
+      <a href="#data">数据模型</a>
+      <a href="#disk">磁盘布局</a>
+      <a href="#learn">学习路线</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <!-- ================= HERO ================= -->
+  <header class="hero">
+    <div>
+      <div class="kicker">CODE STRUCTURE · 2026-12</div>
+      <h1>Godot Hub<br />是怎么<em>搭起来</em>的</h1>
+      <p>一页看懂一个 Electron 桌面应用的分层方式：三个进程怎么分工、36 条 IPC 怎么串起来、下载/解压/启动/扫描四条业务流水线各自在哪里拐弯，以及那些“看起来多余、删了会出事”的代码为什么存在。</p>
+      <div class="pill-row">
+        <span class="pill b">Electron 33</span>
+        <span class="pill b">electron-vite</span>
+        <span class="pill t">React 18 + TS</span>
+        <span class="pill o">Windows 优先</span>
+        <span class="pill">单窗口 · 本地优先</span>
+      </div>
+    </div>
+    <aside class="hero-card">
+      <div class="row"><span class="k">产品名 / appId</span><span class="v">Godot Hub · dev.godothub.app</span></div>
+      <div class="row"><span class="k">进程模型</span><span class="v">main + preload + renderer</span></div>
+      <div class="row"><span class="k">依赖</span><span class="v">仅 yauzl（运行时）</span></div>
+      <div class="row"><span class="k">数据</span><span class="v">单个 godothub.json</span></div>
+      <div class="row"><span class="k">源码规模</span><span class="v">≈ 5,200 行 TS/TSX</span></div>
+      <div class="row"><span class="k">发布</span><span class="v">NSIS + Portable</span></div>
+    </aside>
+  </header>
+
+  <!-- ================= 0 总览 ================= -->
+  <section id="overview">
+    <div class="sec-head"><span class="sec-no">00</span><h2>先看全局：它其实只有三层</h2></div>
+    <p class="lede">把 40 多个文件忘掉，先记住一句话：<b>渲染层负责“看起来怎样”，主进程负责“真正去做”，中间那层 preload 只负责把能做的方法列成一张白名单。</b>没有第三方状态库、没有数据库、没有服务端，所有复杂点都压在“主进程如何安全地碰磁盘”上。</p>
+
+    <div class="stats">
+      <div class="stat"><div class="num">3</div><div class="lbl">进程 / 上下文：Main · Preload · Renderer</div></div>
+      <div class="stat"><div class="num">36</div><div class="lbl">ipcMain.handle 通道（全部 invoke/返回 Promise）</div></div>
+      <div class="stat"><div class="num">5</div><div class="lbl">主进程 → 渲染层推送事件（job/log/exit/changed/open）</div></div>
+      <div class="stat"><div class="num">1</div><div class="lbl">唯一的真源：%APPDATA%\\GodotHub\\godothub.json</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="ico">READING RULE 01</div>
+        <h4>UI 不改数据，只发请求</h4>
+        <p>页面点“启动项目”只是 <code>window.api.launchStart(...)</code>。真正改 <code>Project.lastOpenedAt</code>、<code>openCount</code> 的是主进程。<b>改完由主进程广播 <code>evt:changed</code>，React 用新数组整体替换旧 state。</b></p>
+      </div>
+      <div class="card">
+        <div class="ico">READING RULE 02</div>
+        <h4>所有“重活”都有明确的单一入口</h4>
+        <p>下载只走 <code>Installer.download()</code>，启动只走 <code>Launcher.start()</code>，扫描只走 <code>scanRoots()</code>，持久化只走 <code>Db</code>。主进程里没有第二个地方偷偷写同一份数据，这是能靠读几个文件就理解全局的原因。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 1 工程骨架 ================= -->
+  <section id="skeleton">
+    <div class="sec-head"><span class="sec-no">01</span><h2>工程骨架：一份源码，三份产物</h2></div>
+    <p class="lede">electron-vite 把同一个仓库拆成三个构建目标，各自有自己的运行环境。看懂 <code>electron.vite.config.ts</code>，你就知道为什么 <code>src/shared</code> 能被两边同时 import，而 <code>src/main</code> 里的 <code>fs</code> 永远不会漏进浏览器。</p>
+
+    <div class="pipe">
+      <div class="step"><div class="t">src/main/index.ts</div><div class="d">Node / Electron 主进程<br />→ out/main/index.js</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="t">src/preload/index.ts</div><div class="d">隔离上下文桥<br />→ out/preload/index.js</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="t">src/renderer/index.html</div><div class="d">React + Vite<br />→ out/renderer/</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="t">electron-builder</div><div class="d">打包 out/**<br />→ release/*.exe</div></div>
+    </div>
+
+    <table class="tbl">
+      <thead><tr><th>层</th><th>可以碰什么</th><th>绝对不碰什么</th><th>构建配置</th></tr></thead>
+      <tbody>
+        <tr><td class="em">main</td><td>文件系统、网络、子进程、回收站、托盘、窗口</td><td>React / DOM</td><td class="mono">externalizeDepsPlugin；Node API 保持 external</td></tr>
+        <tr><td class="em">preload</td><td><code>ipcRenderer</code>、<code>contextBridge</code></td><td>业务逻辑、直接读写磁盘</td><td class="mono">独立入口，同样 externalize</td></tr>
+        <tr><td class="em">renderer</td><td>DOM、React、<code>window.api</code></td><td><code>fs</code> / <code>child_process</code> / <code>ipcRenderer</code> 原对象</td><td class="mono">Vite + @vitejs/plugin-react；alias <code>@shared</code></td></tr>
+        <tr><td class="em">shared</td><td>纯类型、纯函数、协议常量</td><td>任何带副作用的模块</td><td class="mono">被 main / renderer 同时引用</td></tr>
+      </tbody>
+    </table>
+
+    <p class="small muted">TypeScript 也按环境拆了两套：<code>tsconfig.node.json</code> 管 main/preload，<code>tsconfig.web.json</code> 管 renderer，<code>npm run typecheck</code> 两条都跑。这样 renderer 里误用 Node 类型会在编译期就红，而不是运行时崩。</p>
+  </section>
+
+  <!-- ================= 2 三进程架构 ================= -->
+  <section id="arch">
+    <div class="sec-head"><span class="sec-no">02</span><h2>三进程架构：调用向下，事件向上</h2></div>
+    <p class="lede">这是整个项目最重要的一张图。左边所有 UI 能力都来自中间那层 <code>window.api</code>；主进程把结果算完后，不是“返回给某个组件”，而是广播给所有窗口，再由 App 一次性更新状态。</p>
+
+    <figure>
+      <svg viewBox="0 0 1120 560" role="img" aria-label="三进程架构图">
+        <style>
+          .bx { fill:#151a23; stroke:#2b3342; stroke-width:1; rx:8; }
+          .bx2 { fill:#10151d; stroke:#28303d; stroke-width:1; rx:8; }
+          .ttl { font:600 13px var(--sans); fill:#e7eaf0; }
+          .sub { font:400 10.5px var(--sans); fill:#8b93a1; }
+          .lab { font:600 12px var(--sans); fill:#5aa2ff; }
+          .lab2 { font:600 12px var(--sans); fill:#35d0ba; }
+          .lab3 { font:600 12px var(--sans); fill:#f0a44a; }
+          .arr { stroke:#3f6fae; stroke-width:1.6; fill:none; }
+          .arr2 { stroke:#b5793a; stroke-width:1.4; fill:none; stroke-dasharray:5 4; }
+          .atxt { font:400 10px var(--mono); fill:#7f8b9d; }
+        </style>
+
+        <text x="20" y="18" class="atxt">CALL ↓  window.api.xxx()  /  EVENT ↑  webContents.send</text>
+
+        <!-- Renderer -->
+        <rect x="20" y="26" width="1080" height="150" fill="#10141b" stroke="#2a3240" rx="10"/>
+        <text x="40" y="51" class="lab">① 渲染进程 · Renderer</text>
+        <text x="40" y="70" class="sub">React 18 / 无 Node 权限 / 所有数据来自 state</text>
+
+        <rect x="40" y="84" width="300" height="74" class="bx"/>
+        <text x="54" y="106" class="ttl">App.tsx</text>
+        <text x="54" y="125" class="sub">18 个 state · 唯一内存 store</text>
+        <text x="54" y="143" class="sub">事件订阅 · 统一 toast / 弹窗开关</text>
+
+        <rect x="356" y="84" width="220" height="74" class="bx"/>
+        <text x="370" y="106" class="ttl">pages/*</text>
+        <text x="370" y="125" class="sub">项目 · 引擎 · 工具链 · 设置</text>
+        <text x="370" y="143" class="sub">只收 props，只回调</text>
+
+        <rect x="592" y="84" width="200" height="74" class="bx"/>
+        <text x="606" y="106" class="ttl">components/*</text>
+        <text x="606" y="125" class="sub">Drawer / Dialog / Panels</text>
+        <text x="606" y="143" class="sub">无业务请求，全部走 props</text>
+
+        <rect x="808" y="84" width="272" height="74" class="bx"/>
+        <text x="822" y="106" class="ttl">lib/format.ts</text>
+        <text x="822" y="125" class="sub">errText：剥掉 “Error invoking remote method …”</text>
+        <text x="822" y="143" class="sub">把主进程错误变成人能读的一句话</text>
+
+        <!-- Preload -->
+        <rect x="20" y="206" width="1080" height="96" fill="#10141b" stroke="#2a3240" rx="10"/>
+        <text x="40" y="231" class="lab2">② 预加载 · Preload</text>
+        <text x="40" y="250" class="sub">contextIsolation:true / nodeIntegration:false / 唯一暴露面</text>
+
+        <rect x="40" y="262" width="262" height="30" class="bx2"/>
+        <text x="52" y="282" class="sub">shared/api.ts：GodotHubApi 接口类型</text>
+        <rect x="316" y="262" width="360" height="30" class="bx2"/>
+        <text x="328" y="282" class="sub">preload/index.ts：36 个方法 → 36 个 invoke 通道</text>
+        <rect x="690" y="262" width="390" height="30" class="bx2"/>
+        <text x="702" y="282" class="sub">contextBridge.exposeInMainWorld('api', api)</text>
+
+        <!-- Main -->
+        <rect x="20" y="332" width="1080" height="180" fill="#10141b" stroke="#2a3240" rx="10"/>
+        <text x="40" y="357" class="lab3">③ 主进程 · Main</text>
+        <text x="40" y="376" class="sub">唯一拥有系统权限的层；所有状态修改在这里发生</text>
+
+        <rect x="40" y="392" width="220" height="58" class="bx"/>
+        <text x="54" y="414" class="ttl">index.ts · 组合根</text>
+        <text x="54" y="433" class="sub">Db / JobCenter / Launcher</text>
+        <text x="54" y="446" class="sub">Installer / Tray / 单实例</text>
+
+        <rect x="274" y="392" width="220" height="58" class="bx"/>
+        <text x="288" y="414" class="ttl">ipc.ts · 协议入口</text>
+        <text x="288" y="433" class="sub">36 个 handle</text>
+        <text x="288" y="446" class="sub">参数校验 + 调服务 + 广播</text>
+
+        <rect x="508" y="392" width="270" height="58" class="bx"/>
+        <text x="522" y="414" class="ttl">服务对象</text>
+        <text x="522" y="433" class="sub">Installer / Launcher / Scanner</text>
+        <text x="522" y="446" class="sub">EnvCheck / Catalog</text>
+
+        <rect x="792" y="392" width="288" height="58" class="bx"/>
+        <text x="806" y="414" class="ttl">store / paths / engines</text>
+        <text x="806" y="433" class="sub">Db 单文件 · 路径 live binding</text>
+        <text x="806" y="446" class="sub">引擎探测 · 文件识别</text>
+
+        <rect x="40" y="462" width="1040" height="36" class="bx2"/>
+        <text x="54" y="485" class="sub">JobCenter（并发 2）· Installer（下载/校验/解压）· Launcher（spawn/日志/进程树）· Scanner（异步扫描/取消）· checkEnv（只读体检）</text>
+
+        <!-- arrows -->
+        <line x1="560" y1="176" x2="560" y2="204" class="arr"/>
+        <polygon points="554,198 560,206 566,198" fill="#3f6fae"/>
+        <text x="572" y="194" class="atxt">window.api</text>
+
+        <line x1="560" y1="302" x2="560" y2="330" class="arr"/>
+        <polygon points="554,324 560,332 566,324" fill="#3f6fae"/>
+        <text x="572" y="320" class="atxt">ipcRenderer.invoke(channel, payload)</text>
+
+        <!-- event up at right margin -->
+        <line x1="1092" y1="360" x2="1092" y2="150" class="arr2"/>
+        <polygon points="1087,156 1092,148 1097,156" fill="#b5793a"/>
+        <text x="1086" y="270" class="atxt" transform="rotate(-90 1086 270)">EVT.* / webContents.send</text>
+
+        <!-- OS strip -->
+        <rect x="20" y="522" width="1080" height="26" fill="#0b0e14" stroke="#202632" rx="6"/>
+        <text x="34" y="540" class="sub">Windows：文件系统 · HTTP · 子进程 · 回收站 · 托盘 · 单实例锁</text>
+      </svg>
+      <figcaption><b>图 1</b><span>三进程架构。蓝色是请求方向，橙色虚线是主进程主动推送事件的方向。</span></figcaption>
+    </figure>
+
+    <table class="tbl">
+      <thead><tr><th>安全边界</th><th>实际取值</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">contextIsolation</td><td class="mono">true</td><td>渲染层拿不到 preload 的闭包变量，只能拿到显式暴露的 <code>window.api</code></td></tr>
+        <tr><td class="mono">nodeIntegration</td><td class="mono">false</td><td>页面里没有 <code>require</code>/<code>process</code>，XSS 不能直接读文件</td></tr>
+        <tr><td class="mono">sandbox</td><td class="mono">false</td><td>preload 需要 import 共享常量，所以关掉；代价是 preload 代码要自己保持精简</td></tr>
+        <tr><td class="mono">setWindowOpenHandler</td><td class="mono">deny + shell.openExternal</td><td>站外链接交给系统浏览器，不在应用内开新窗口</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ================= 3 目录地图 ================= -->
+  <section id="tree">
+    <div class="sec-head"><span class="sec-no">03</span><h2>目录地图：每个文件夹只做一件事</h2></div>
+    <p class="lede">这个项目的目录不是按“技术类型”堆的，而是按<b>业务动词</b>拆的：catalog 取清单、download 下载、install 安装、launch 启动、projects 管项目、engines 管引擎、env 体检。每个目录里通常只有 1–3 个文件，读起来不会迷路。</p>
+
+    <div class="tree">
+<span class="d">GodotHub/</span>
+├─ <span class="d">electron.vite.config.ts</span>      <span class="cm"># 三个入口的构建配置</span>
+├─ <span class="d">package.json</span>                  <span class="cm"># 脚本 / electron-builder 配置</span>
+├─ <span class="d">src/</span>
+│  ├─ <span class="d">main/</span>                      <span class="cm"># 只有这一层能碰系统</span>
+│  │  ├─ <span class="f">index.ts</span>               <span class="cm"># 组合根：实例化 Db / 服务 / 托盘 / 窗口</span>
+│  │  ├─ <span class="f">ipc.ts</span>                 <span class="cm"># 36 个 ipcMain.handle，参数校验在这里</span>
+│  │  ├─ <span class="f">paths.ts</span>               <span class="cm"># 所有磁盘路径的唯一来源（componentsDir 是 live binding）</span>
+│  │  ├─ <span class="d">store/db.ts</span>            <span class="cm"># 单文件 JSON 持久化，原子写</span>
+│  │  ├─ <span class="d">catalog/</span>               <span class="cm"># godot / adoptium / android / gradle 四个清单源</span>
+│  │  ├─ <span class="d">download/</span>              <span class="cm"># Range 下载 + 并发 2 的任务队列</span>
+│  │  ├─ <span class="d">install/</span>               <span class="cm"># 下载 → 校验 → 解压 → 落盘</span>
+│  │  ├─ <span class="d">launch/</span>                <span class="cm"># spawn 引擎、收日志、杀进程树</span>
+│  │  ├─ <span class="d">projects/</span>              <span class="cm"># 扫描、读取 project.godot、新建项目</span>
+│  │  ├─ <span class="d">engines/</span>               <span class="cm"># 扫描本机引擎、跑 --version、算体积</span>
+│  │  └─ <span class="d">env/check.ts</span>           <span class="cm"># 只读体检：.NET / JDK / SDK / Git / 磁盘</span>
+│  ├─ <span class="d">preload/index.ts</span>          <span class="cm"># 唯一桥：把 IPC 变成 window.api</span>
+│  ├─ <span class="d">shared/</span>                   <span class="cm"># 双端共享，零副作用</span>
+│  │  ├─ <span class="f">types.ts</span>               <span class="cm"># 数据模型（Engine / Project / Job …）</span>
+│  │  ├─ <span class="f">api.ts</span>                 <span class="cm"># 渲染层看到的接口签名</span>
+│  │  ├─ <span class="f">ipc.ts</span>                 <span class="cm"># 36 个通道名 + 5 个事件名</span>
+│  │  └─ <span class="f">parsers.ts</span>             <span class="cm"># 版本号 / 资产名 / project.godot 解析</span>
+│  └─ <span class="d">renderer/</span>                  <span class="cm"># React，没有 Node</span>
+│     ├─ <span class="f">App.tsx</span>                <span class="cm"># 页面壳 + 18 个 state + 所有 handler</span>
+│     ├─ <span class="d">pages/</span>                 <span class="cm"># 四个主页面，纯展示 + 回调</span>
+│     ├─ <span class="d">components/</span>            <span class="cm"># Drawer / Dialog / Panels / Card / Sidebar</span>
+│     └─ <span class="d">lib/format.ts</span>          <span class="cm"># 排序与错误文案</span>
+├─ <span class="d">scripts/</span>                    <span class="cm"># CDP 抓图 / 冒烟探针，不是运行时代码</span>
+└─ <span class="d">docs/</span>                       <span class="cm"># 方案设计、截图、本页</span>
+    </div>
+
+    <table class="tbl">
+      <thead><tr><th>目录</th><th>一句话职责</th><th>关键约束</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">main/catalog</td><td>把四个不同来源的网页/API 统一成 <code>CatalogItem[]</code></td><td>单源失败不影响其他源（<code>Promise.allSettled</code>）</td></tr>
+        <tr><td class="mono">main/download</td><td>断点续传 + 任务生命周期</td><td>并发固定 2；pause 用 AbortController</td></tr>
+        <tr><td class="mono">main/install</td><td>按 <code>strategy</code> 把 zip 变成可用目录</td><td>先解到 <code>.tmp-xxx</code>，再 rename，避免半成品</td></tr>
+        <tr><td class="mono">main/launch</td><td>起进程、收 stdout/stderr、终止进程树</td><td>session 只结算一次；<code>_console.exe</code> 优先</td></tr>
+        <tr><td class="mono">main/projects</td><td>读/扫/建项目</td><td>扫描必须可取消；删除先校验 <code>project.godot</code></td></tr>
+        <tr><td class="mono">main/env</td><td>只读体检，不改任何东西</td><td>先系统环境变量，再 Hub 组件库，最后系统 SDK</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ================= 4 主进程 ================= -->
+  <section id="main">
+    <div class="sec-head"><span class="sec-no">04</span><h2>主进程：一个“组合根”，三种角色</h2></div>
+    <p class="lede"><code>src/main/index.ts</code> 只有 139 行，却决定了整个应用的生命周期。它自己不写业务，只做三件事：<b>按顺序创建对象、把对象注入 IPC、管窗口与退出。</b>这种写法叫 composition root——所有依赖只在这里组装一次。</p>
+
+    <div class="file-tag">src/main/index.ts · 16–18</div>
+<pre><span class="k">const</span> db = <span class="k">new</span> <span class="f">Db</span>()
+<span class="c">// 组件库位置优先于默认路径生效，必须在任何 env/install 逻辑之前设置</span>
+<span class="f">setComponentsRoot</span>(db.settings.componentsRoot)</pre>
+
+    <p class="small">这两行顺序很关键。<code>componentsDir</code> 是一个 <b>live binding</b>（ES Module 导出变量），<code>paths.ts</code> 里所有引用它的函数都会读到最新值。如果先创建 <code>Installer</code> 或先跑 <code>checkEnv()</code>，拿到的就会是默认目录。这是“看起来只是两行赋值、其实决定后面所有路径”的典型例子。</p>
+
+    <div class="file-tag">src/main/index.ts · 64–73</div>
+<pre><span class="k">const</span> jobs = <span class="k">new</span> <span class="f">JobCenter</span>((job) =&gt; <span class="f">broadcast</span>(EVT.job, job))
+<span class="k">const</span> launcher = <span class="k">new</span> <span class="f">Launcher</span>({
+  onLog: (line) =&gt; <span class="f">broadcast</span>(EVT.log, line),
+  onExit: (session) =&gt; <span class="f">broadcast</span>(EVT.sessionExit, session)
+})
+<span class="k">const</span> installer = <span class="k">new</span> <span class="f">Installer</span>(db, jobs, () =&gt; {
+  <span class="f">broadcast</span>(EVT.changed, { engines: db.engines, projects: db.projects })
+})</pre>
+
+    <p>注意这里的依赖方向：<b>Installer 依赖 JobCenter，JobCenter 不知道 Installer 存在</b>；Launcher 只通过两个回调向外说话，不 import 任何 UI 或 IPC。服务对象之间没有环，测试或替换时只需要换一个构造函数参数。</p>
+
+    <h3>启动时序 <span class="tag">谁先谁后</span></h3>
+    <ol>
+      <li><b>单实例锁</b>：<code>app.requestSingleInstanceLock()</code> 失败直接退出；第二实例触发 <code>focusWindow()</code>，不会出现两个托盘、两个下载队列。</li>
+      <li><b>app.whenReady()</b>：设置深色主题与 AppUserModelId，然后 <code>registerIpc()</code> → <code>createWindow()</code> → <code>createTray()</code>。顺序保证窗口加载时所有 handler 已就绪。</li>
+      <li><b>后台预热清单</b>：<code>fetchGodotCatalog().catch(() =&gt; undefined)</code>，失败不弹窗，只是下次打开慢一点。</li>
+      <li><b>关窗</b>：<code>close</code> 事件里判断 <code>closeToTray</code>，为 true 则 <code>preventDefault() + hide()</code>；只有托盘“退出”或 <code>quitting</code> 才真正结束。</li>
+      <li><b>before-quit</b>：<code>db.flush()</code> 落盘、<code>launcher.stopAll()</code> 杀子进程。防抖保存的最后 120ms 不会丢。</li>
+    </ol>
+
+    <div class="callout blue">托盘菜单不是静态的：项目改名、新增、最近打开时间变化后，<code>notifyChange()</code> 会调 <code>refreshTray()</code> 重建“最近项目”子菜单。托盘里点项目，走的是 <code>EVT.openProject</code>，渲染层收到后切到项目页并打开抽屉。</div>
+  </section>
+
+  <!-- ================= 5 持久层 ================= -->
+  <section id="db">
+    <div class="sec-head"><span class="sec-no">05</span><h2>持久层：为什么是单文件 JSON，而不是数据库</h2></div>
+    <p class="lede">这个应用的数据量是“几十个引擎 + 几百个项目 + 一份设置”，没有并发写、没有复杂查询、没有多用户。用 SQLite 会多一层 schema/迁移/驱动依赖；用 electron-store 又多一个第三方包。<code>Db</code> 用 103 行解决了同样的事，并且把两个关键细节做对了：<b>防抖写</b>与<b>原子替换</b>。</p>
+
+    <div class="file-tag">src/main/store/db.ts · 68–81</div>
+<pre><span class="f">save</span>(): <span class="k">void</span> {
+  <span class="k">if</span> (<span class="k">this</span>.saveTimer) <span class="f">clearTimeout</span>(<span class="k">this</span>.saveTimer)
+  <span class="k">this</span>.saveTimer = <span class="f">setTimeout</span>(() =&gt; <span class="k">this</span>.<span class="f">flush</span>(), <span class="n">120</span>)
+}
+
+<span class="f">flush</span>(): <span class="k">void</span> {
+  <span class="k">const</span> tmp = <span class="s">`${this.file}.tmp`</span>
+  <span class="f">writeFileSync</span>(tmp, <span class="f">JSON.stringify</span>(<span class="k">this</span>.data, <span class="k">null</span>, <span class="n">2</span>), <span class="s">'utf-8'</span>)
+  <span class="f">renameSync</span>(tmp, <span class="k">this</span>.file)   <span class="c">// 同一分区内原子替换</span>
+}</pre>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="ico">WHY 120MS</div>
+        <h4>把一次扫描的上百次写合并成一次</h4>
+        <p><code>scanRoots</code> 找到 100 个项目就会调 100 次 <code>upsertProject</code>，每次都写盘会很卡。防抖把连续写合并成“最后一次”，而退出时 <code>before-quit</code> 强制 <code>flush()</code>，所以不会丢。</p>
+      </div>
+      <div class="card">
+        <div class="ico">WHY TMP + RENAME</div>
+        <h4>避免“写到一半断电”留下坏 JSON</h4>
+        <p>直接覆盖原文件时，进程被杀会留下半截内容，下次启动 <code>JSON.parse</code> 失败就只能清空全部数据。先写 <code>.tmp</code> 再 <code>rename</code>，旧文件要么完整、要么被完整替换。</p>
+      </div>
+    </div>
+
+    <p><b>加载策略是“宽进严出”</b>：<code>load()</code> 只信数组字段，<code>settings</code> 用 <code>{...defaultSettings, ...raw.settings}</code> 补默认值；任何异常都回退到空数据，而不是崩溃。代价是“坏文件会静默丢数据”，但因为写入是原子的，真正遇到坏文件的概率很低。</p>
+
+    <table class="tbl">
+      <thead><tr><th>方法</th><th>做什么</th><th>不做什么</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">get engines / projects / settings</td><td>直接返回内存数组/对象引用</td><td>不拷贝、不排序；调用方自己注意</td></tr>
+        <tr><td class="mono">upsertEngine</td><td>按 id 合并；<code>isDefault</code> 互斥</td><td>不校验 exe 是否存在（由 locator 负责）</td></tr>
+        <tr><td class="mono">removeEngine / removeProject</td><td>只删登记</td><td>不删磁盘文件（删除动作在 IPC 层）</td></tr>
+        <tr><td class="mono">updateSettings</td><td>浅合并并保存</td><td>不校验路径合法性（由 IPC 层 normalize）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ================= 6 IPC ================= -->
+  <section id="ipc">
+    <div class="sec-head"><span class="sec-no">06</span><h2>IPC 协议：三层同名，才能类型安全</h2></div>
+    <p class="lede">很多 Electron 项目把通道名写成散落的字符串，最后 main 和 renderer 对不上。GodotHub 的做法是<b>同一份协议定义三处</b>：shared 里放常量与类型，preload 里做一一映射，main 里按同一常量注册 handler。任何一边改名，<code>typecheck</code> 或运行期都会立刻暴露。</p>
+
+    <div class="pipe">
+      <div class="step"><div class="t">shared/ipc.ts</div><div class="d">36 个通道常量 + 5 个事件常量<br />只读、无逻辑</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="t">shared/api.ts</div><div class="d"><code>GodotHubApi</code> 接口<br />渲染层能看到的 36 个方法签名</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="t">preload/index.ts</div><div class="d">每个方法 = 一次 invoke<br />事件 = subscribe + 返回退订函数</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="t">main/ipc.ts</div><div class="d">同通道注册 handler<br />校验参数 → 调服务 → 广播</div></div>
+    </div>
+
+    <div class="file-tag">src/preload/index.ts · 6–10 / 52–65</div>
+<pre><span class="k">const</span> api: GodotHubApi = {
+  enginesList: () =&gt; ipcRenderer.<span class="f">invoke</span>(IPC.enginesList),
+  engineRemove: (id, mode) =&gt; ipcRenderer.<span class="f">invoke</span>(IPC.engineRemove, { id, mode }),
+  <span class="c">// …其余 34 个方法同构</span>
+  onJob: (cb) =&gt; <span class="f">subscribe</span>(EVT.job, cb)
+}
+<span class="f">contextBridge.exposeInMainWorld</span>(<span class="s">'api'</span>, api)
+
+<span class="k">function</span> <span class="f">subscribe</span>&lt;T&gt;(channel: <span class="k">string</span>, cb: (p: T) =&gt; <span class="k">void</span>): () =&gt; <span class="k">void</span> {
+  <span class="k">const</span> listener = (_e, payload: T) =&gt; <span class="f">cb</span>(payload)
+  ipcRenderer.<span class="f">on</span>(channel, listener)
+  <span class="k">return</span> () =&gt; ipcRenderer.<span class="f">removeListener</span>(channel, listener)
+}</pre>
+
+    <p class="small muted">别小看“返回退订函数”这一行。React 的 <code>useEffect</code> 必须成对清理，否则窗口关闭后旧监听还在，事件会重复触发。App 里的五个订阅都返回并调用了 <code>off()</code>。</p>
+
+    <table class="tbl">
+      <thead><tr><th>域</th><th>通道</th><th>典型载荷 / 返回</th></tr></thead>
+      <tbody>
+        <tr><td class="em">引擎（6）</td><td class="mono">engines:list / engine:scan / engine:add / engine:remove / engine:setDefault / engine:reveal</td><td>Engine[] / { id, mode }</td></tr>
+        <tr><td class="em">项目（11）</td><td class="mono">projects:list / project:add / project:create / project:scan / project:scanCancel / project:update / project:remove / project:delete / project:refresh / project:reveal / project:git</td><td>Project / { id, patch } / CreateProjectInput</td></tr>
+        <tr><td class="em">组件（9）</td><td class="mono">catalog:query / install:start / install:cancel|pause|resume / jobs:list / jobs:clear / component:remove / components:rootChange</td><td>CatalogItem[] / Job / { kind, version? }</td></tr>
+        <tr><td class="em">启动（4）</td><td class="mono">launch:start / launch:stop / launch:list / launch:logs</td><td>{ projectId, engineId?, mode } / Session</td></tr>
+        <tr><td class="em">环境 / 设置 / 对话框（6）</td><td class="mono">env:check / settings:get / settings:set / dialog:pickFolder / dialog:pickFile / shell:openPath</td><td>EnvReport / Partial&lt;Settings&gt; / string | null</td></tr>
+      </tbody>
+    </table>
+
+    <h3>错误怎么穿过 IPC <span class="tag">一个容易踩的细节</span></h3>
+    <p>主进程 handler 里 <code>throw new Error('…')</code>，到渲染层会变成 <code>Error invoking remote method 'project:delete': Error: 项目正在运行…</code>。如果直接展示，用户看到的是实现细节。所以 <code>renderer/lib/format.ts</code> 的 <code>errText()</code> 用正则剥掉 <code>Error invoking remote method '…':</code> 与 <code>XxxError:</code> 前缀，只留人话。</p>
+    <p class="small">这也解释了为什么主进程的错误文案要写得像产品文案：<b>它们最终会被直接显示给用户</b>，而不是只进日志。</p>
+
+    <h3>IPC 层同时是“安全闸门”</h3>
+    <ul>
+      <li><code>install:start</code> 只接受 <code>https://</code> 开头的 URL，防止渲染层被篡改后让主进程下载任意协议。</li>
+      <li><code>engine:remove(mode:'delete')</code> 先做 <code>isInsideDir(installRoot, enginesDir)</code>，只有 Hub 自己安装库里的目录才允许进回收站。</li>
+      <li><code>project:delete</code> 拒绝磁盘根目录，并要求目录顶层仍有 <code>project.godot</code>；运行中的项目直接拒绝。</li>
+      <li><code>component:remove</code> 的 <code>version</code> 不允许包含斜杠，防止拼出 <code>components/../../</code> 之类的路径。</li>
+      <li><code>components:rootChange</code> 先 <code>mkdir</code> 再写一个探针文件，确认可写才切换。</li>
+    </ul>
+  </section>
+
+  <!-- ================= 7 服务层 ================= -->
+  <section id="flows">
+    <div class="sec-head"><span class="sec-no">07</span><h2>服务层：四条流水线，四种失败方式</h2></div>
+    <p class="lede">主进程的复杂度几乎都在这里。判断一个服务写得好不好，不看它成功时多顺，而看它<b>失败时会不会留下烂摊子</b>：半截文件、永久的 running 状态、无法取消的扫描、被误删的目录。下面四条流水线各自解决一类。</p>
+
+    <h3>7.1 JobCenter：并发 2 的队列，不是“线程池” <span class="tag">download/jobs.ts · 113 行</span></h3>
+    <p>所有安装任务都进同一个 <code>Map&lt;id, Job&gt;</code>，但真正执行由 <code>queue</code> + <code>running</code> 控制。<code>pump()</code> 每次从队头取任务，直到 <code>running.size === 2</code>。任务结束后 <code>finally</code> 里再 <code>pump()</code>，形成自驱动的循环。</p>
+
+    <figure>
+      <svg viewBox="0 0 1120 230" role="img" aria-label="Job 状态机">
+        <style>
+          .st { fill:#151a23; stroke:#2f3746; rx:8; }
+          .stt { font:600 11.5px var(--sans); fill:#dfe5ee; }
+          .sts { font:400 10px var(--mono); fill:#8b93a1; }
+          .ar { stroke:#3f6fae; stroke-width:1.5; fill:none; }
+          .ar2 { stroke:#b5793a; stroke-width:1.3; fill:none; stroke-dasharray:4 4; }
+          .ar3 { stroke:#a05a5a; stroke-width:1.3; fill:none; stroke-dasharray:4 4; }
+        </style>
+        <rect x="30" y="46" width="126" height="46" class="st"/>
+        <text x="42" y="65" class="stt">queued</text><text x="42" y="81" class="sts">排队 / 等并发位</text>
+
+        <rect x="196" y="46" width="150" height="46" class="st"/>
+        <text x="208" y="65" class="stt">downloading</text><text x="208" y="81" class="sts">Range 续传 / 报进度</text>
+
+        <rect x="386" y="46" width="126" height="46" class="st"/>
+        <text x="398" y="65" class="stt">verifying</text><text x="398" y="81" class="sts">SHA-256 / 禁止取消</text>
+
+        <rect x="552" y="46" width="126" height="46" class="st"/>
+        <text x="564" y="65" class="stt">installing</text><text x="564" y="81" class="sts">解压 / 落盘 / 禁止取消</text>
+
+        <rect x="718" y="46" width="112" height="46" class="st"/>
+        <text x="730" y="65" class="stt">done</text><text x="730" y="81" class="sts">可清理</text>
+
+        <rect x="196" y="150" width="150" height="46" class="st"/>
+        <text x="208" y="169" class="stt">paused</text><text x="208" y="185" class="sts">abort / 保留已下字节</text>
+
+        <rect x="718" y="150" width="140" height="46" class="st"/>
+        <text x="730" y="169" class="stt">failed</text><text x="730" y="185" class="sts">可重试</text>
+
+        <line x1="156" y1="69" x2="192" y2="69" class="ar"/><polygon points="186,64 194,69 186,74" fill="#3f6fae"/>
+        <line x1="346" y1="69" x2="382" y2="69" class="ar"/><polygon points="376,64 384,69 376,74" fill="#3f6fae"/>
+        <line x1="512" y1="69" x2="548" y2="69" class="ar"/><polygon points="542,64 550,69 542,74" fill="#3f6fae"/>
+        <line x1="678" y1="69" x2="714" y2="69" class="ar"/><polygon points="708,64 716,69 708,74" fill="#3f6fae"/>
+
+        <line x1="271" y1="92" x2="271" y2="146" class="ar2"/><polygon points="266,140 271,148 276,140" fill="#b5793a"/>
+        <line x1="271" y1="150" x2="271" y2="96" class="ar2"/><polygon points="266,102 271,94 276,102" fill="#b5793a"/>
+        <text x="280" y="128" class="sts">pause / resume</text>
+
+        <line x1="449" y1="92" x2="449" y2="146" class="ar3"/><polygon points="444,140 449,148 454,140" fill="#a05a5a"/>
+        <line x1="615" y1="92" x2="615" y2="146" class="ar3"/><polygon points="610,140 615,148 620,140" fill="#a05a5a"/>
+        <line x1="788" y1="150" x2="788" y2="96" class="ar3"/><polygon points="783,102 788,94 793,102" fill="#a05a5a"/>
+        <text x="500" y="126" class="sts">解压/校验阶段失败 → failed（不允许 cancel）</text>
+        <text x="820" y="128" class="sts">done 后可 clearFinished</text>
+      </svg>
+      <figcaption><b>图 2</b><span>Job 状态机。取消只允许在 queued / downloading / paused；verifying 与 installing 拒绝取消，避免留下半成品。</span></figcaption>
+    </figure>
+
+    <p><b>为什么取消要分阶段？</b>下载中断可以靠 <code>Range</code> 续传，删掉文件也不亏；但解压到一半强行杀进程，会留下不完整目录，下次安装可能误判“已经装好”。所以 <code>JobCenter.cancel()</code> 对这两个状态直接 return，UI 的取消按钮也会被 disabled。</p>
+
+    <h3>7.2 Installer：下载 → 校验 → 解压 → 落盘 <span class="tag">install/installer.ts · 199 行</span></h3>
+    <p>四类组件共用同一个 <code>start()</code>，但落盘策略完全不同。理解这张图，就理解了“为什么安装失败时不会留下半个引擎”。</p>
+
+    <figure>
+      <svg viewBox="0 0 1120 420" role="img" aria-label="安装流水线">
+        <style>
+          .b { fill:#151a23; stroke:#2f3746; rx:9; }
+          .bt { font:600 11.5px var(--sans); fill:#e7eaf0; }
+          .bd { font:400 9.8px var(--mono); fill:#8b93a1; }
+          .a { stroke:#3f6fae; stroke-width:1.5; fill:none; }
+          .ar { stroke:#a05a5a; stroke-width:1.2; fill:none; stroke-dasharray:4 4; }
+          .ao { stroke:#b5793a; stroke-width:1.2; fill:none; stroke-dasharray:4 4; }
+          .cap { font:400 9.5px var(--sans); fill:#6c7788; }
+        </style>
+
+        <text x="30" y="30" class="cap">① 取清单</text>
+        <rect x="30" y="42" width="200" height="66" class="b"/>
+        <text x="44" y="64" class="bt">catalog 四源</text>
+        <text x="44" y="82" class="bd">Godot / Adoptium / Android / Gradle</text>
+        <text x="44" y="97" class="bd">allSettled：单源挂掉不影响其他</text>
+
+        <rect x="260" y="42" width="180" height="66" class="b"/>
+        <text x="274" y="64" class="bt">Installer.start()</text>
+        <text x="274" y="82" class="bd">按 item.kind 分派</text>
+        <text x="274" y="97" class="bd">JobCenter.create + enqueue</text>
+
+        <rect x="470" y="42" width="170" height="66" class="b"/>
+        <text x="484" y="64" class="bt">JobCenter 队列</text>
+        <text x="484" y="82" class="bd">concurrency = 2</text>
+        <text x="484" y="97" class="bd">queued → downloading</text>
+
+        <rect x="668" y="42" width="180" height="66" class="b"/>
+        <text x="682" y="64" class="bt">downloadToFile()</text>
+        <text x="682" y="82" class="bd">Range 续传 / 200 则重下</text>
+        <text x="682" y="97" class="bd">416 删残包重试</text>
+
+        <rect x="876" y="42" width="190" height="66" class="b"/>
+        <text x="890" y="64" class="bt">SHA-256</text>
+        <text x="890" y="82" class="bd">只在清单带 checksum 时校验</text>
+        <text x="890" y="97" class="bd">不一致 → 删包 → failed</text>
+
+        <line x1="230" y1="75" x2="256" y2="75" class="a"/><polygon points="250,70 258,75 250,80" fill="#3f6fae"/>
+        <line x1="440" y1="75" x2="466" y2="75" class="a"/><polygon points="460,70 468,75 460,80" fill="#3f6fae"/>
+        <line x1="640" y1="75" x2="664" y2="75" class="a"/><polygon points="658,70 666,75 658,80" fill="#3f6fae"/>
+        <line x1="848" y1="75" x2="872" y2="75" class="a"/><polygon points="866,70 874,75 866,80" fill="#3f6fae"/>
+
+        <text x="30" y="160" class="cap">② 校验通过后</text>
+        <rect x="30" y="172" width="210" height="62" class="b"/>
+        <text x="44" y="194" class="bt">解压到临时目录</text>
+        <text x="44" y="212" class="bd">.tmp-&lt;jobId 前 8 位&gt;</text>
+        <text x="44" y="227" class="bd">yauzl 逐条写文件</text>
+
+        <rect x="268" y="172" width="300" height="62" class="b"/>
+        <text x="282" y="194" class="bt">按类型落盘</text>
+        <text x="282" y="212" class="bd">engine：tmp → engines/&lt;slug&gt;</text>
+        <text x="282" y="227" class="bd">component：flattenRoot → components/&lt;kind&gt;/&lt;ver&gt;</text>
+
+        <rect x="596" y="172" width="210" height="62" class="b"/>
+        <text x="610" y="194" class="bt">templates 特例</text>
+        <text x="610" y="212" class="bd">读 templates/version.txt</text>
+        <text x="610" y="227" class="bd">落到 export_templates/&lt;ver&gt;</text>
+
+        <rect x="834" y="172" width="232" height="62" class="b"/>
+        <text x="848" y="194" class="bt">evt:job / evt:changed</text>
+        <text x="848" y="212" class="bd">UI 更新进度；env 重新体检</text>
+        <text x="848" y="227" class="bd">DownloadsPanel 自动收起 done</text>
+
+        <path d="M971,108 C971,150 140,140 140,168" class="a"/>
+        <polygon points="135,162 140,170 145,162" fill="#3f6fae"/>
+
+        <rect x="876" y="286" width="190" height="56" class="b" stroke="#7a3d3d"/>
+        <text x="890" y="307" class="bt" fill="#efb0b2">校验失败分支</text>
+        <text x="890" y="324" class="bd">rmSync(dest) → failed</text>
+        <text x="890" y="337" class="bd">否则重试永远复用坏包</text>
+        <line x1="971" y1="108" x2="971" y2="282" class="ar"/>
+
+        <rect x="592" y="286" width="230" height="56" class="b" stroke="#7a5a30"/>
+        <text x="606" y="307" class="bt" fill="#f2c98b">暂停分支</text>
+        <text x="606" y="324" class="bd">abort controller，不删已下字节</text>
+        <text x="606" y="337" class="bd">resume 时从本地 size 续传</text>
+        <line x1="758" y1="108" x2="720" y2="282" class="ao"/>
+
+        <text x="30" y="380" class="cap">关键顺序：先解到临时目录，再 rename 到最终目录；跨卷时 settleInto 退化为 cp + rm。</text>
+      </svg>
+      <figcaption><b>图 3</b><span>安装流水线。红色虚线是“校验失败必须删残包”的分支，橙色虚线是“暂停保留已下字节”的分支。</span></figcaption>
+    </figure>
+
+    <table class="tbl">
+      <thead><tr><th>类型</th><th>最终位置</th><th>解压/落盘要点</th></tr></thead>
+      <tbody>
+        <tr><td class="em">engine</td><td class="mono">%LOCALAPPDATA%\\GodotHub\\engines\\&lt;slug&gt;</td><td>先 <code>tmp</code> 解压，找到 <code>Godot*.exe</code>（跳过 <code>_console</code>），用文件名反推版本生成 slug，再 <code>rename</code></td></tr>
+        <tr><td class="em">templates</td><td class="mono">%APPDATA%\\Godot\\export_templates\\&lt;version&gt;</td><td>必须存在 <code>templates/version.txt</code>，版本以文件内容为准，不信任清单版本</td></tr>
+        <tr><td class="em">jdk</td><td class="mono">components\\jdk\\&lt;version&gt;</td><td>JDK 包常多套一层，<code>flattenRoot</code> + 找含 <code>bin</code> 的目录</td></tr>
+        <tr><td class="em">android-pkg</td><td class="mono">components\\android-sdk\\&lt;path&gt;</td><td><code>id.replace('android:','')</code> 按 <code>;</code> 分段；cmdline-tools 特判 <code>latest</code>；装完预写 license</td></tr>
+        <tr><td class="em">gradle</td><td class="mono">components\\gradle\\&lt;version&gt;</td><td>同样 flatten 后 rename，bin 在启动时注入 PATH</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.3 Launcher：一个子进程，必须只结算一次 <span class="tag">launch/launcher.ts · 146 行</span></h3>
+    <p>这是最容易写出“幽灵状态”的地方。Node 的 <code>spawn</code> 在 Windows 上遇到坏 exe 时，可能只发 <code>error</code> 不发 <code>exit</code>；如果只在 <code>exit</code> 里改 <code>running=false</code>，session 会永远停在 running，之后每次启动都报“项目已在运行中”。所以代码用 <code>settled</code> 标志让 <code>finish()</code> 幂等。</p>
+
+    <figure>
+      <svg viewBox="0 0 1120 470" role="img" aria-label="启动时序图">
+        <style>
+          .life { stroke:#2f3746; stroke-width:1; stroke-dasharray:4 4; }
+          .head { fill:#151a23; stroke:#2f3746; rx:6; }
+          .ht { font:600 11px var(--sans); fill:#dfe5ee; }
+          .msg { stroke:#3f6fae; stroke-width:1.4; fill:none; }
+          .msg2 { stroke:#b5793a; stroke-width:1.3; fill:none; stroke-dasharray:5 4; }
+          .mt { font:400 10px var(--mono); fill:#aeb7c6; }
+          .mn { font:400 9px var(--sans); fill:#6c7788; }
+        </style>
+
+        <rect x="40" y="18" width="150" height="34" class="head"/><text x="58" y="40" class="ht">App.tsx</text>
+        <rect x="250" y="18" width="150" height="34" class="head"/><text x="266" y="40" class="ht">ipc.ts</text>
+        <rect x="460" y="18" width="150" height="34" class="head"/><text x="476" y="40" class="ht">Launcher</text>
+        <rect x="670" y="18" width="150" height="34" class="head"/><text x="686" y="40" class="ht">Godot 进程</text>
+        <rect x="880" y="18" width="170" height="34" class="head"/><text x="896" y="40" class="ht">EventBus → App</text>
+
+        <line x1="115" y1="52" x2="115" y2="440" class="life"/>
+        <line x1="325" y1="52" x2="325" y2="440" class="life"/>
+        <line x1="535" y1="52" x2="535" y2="440" class="life"/>
+        <line x1="745" y1="52" x2="745" y2="440" class="life"/>
+        <line x1="965" y1="52" x2="965" y2="440" class="life"/>
+
+        <line x1="115" y1="92" x2="321" y2="92" class="msg"/><polygon points="315,87 323,92 315,97" fill="#3f6fae"/>
+        <text x="130" y="86" class="mt">launchStart(projectId, engineId, mode)</text>
+
+        <line x1="325" y1="132" x2="325" y2="132" class="msg"/>
+        <text x="338" y="126" class="mt">engineLocked ? 用锁定引擎 : pickEngineForProject(detected)</text>
+        <text x="338" y="139" class="mn">手动指定优先；自动项目每次启动都重算，避免升级后仍用旧引擎</text>
+
+        <line x1="325" y1="176" x2="531" y2="176" class="msg"/><polygon points="525,171 533,176 525,181" fill="#3f6fae"/>
+        <text x="340" y="170" class="mt">launcher.start(project, engine, mode)</text>
+
+        <line x1="535" y1="220" x2="741" y2="220" class="msg"/><polygon points="735,215 743,220 735,225" fill="#3f6fae"/>
+        <text x="550" y="214" class="mt">spawn(engine.consolePath ?? exePath, ['--path', project.path, '-e'])</text>
+        <text x="550" y="233" class="mn">windowsHide · stdio pipe · cwd = 项目目录</text>
+
+        <line x1="741" y1="268" x2="535" y2="268" class="msg"/><polygon points="541,263 533,268 541,273" fill="#3f6fae"/>
+        <text x="560" y="262" class="mt">stdout / stderr</text>
+
+        <line x1="535" y1="308" x2="961" y2="308" class="msg2"/><polygon points="955,303 963,308 955,313" fill="#b5793a"/>
+        <text x="550" y="302" class="mt">evt:log { sessionId, stream, text }</text>
+
+        <line x1="965" y1="340" x2="119" y2="340" class="msg2"/><polygon points="125,335 117,340 125,345" fill="#b5793a"/>
+        <text x="430" y="334" class="mt">onLog → setLogs(prev => 追加并截到 2,000 行)</text>
+
+        <line x1="741" y1="380" x2="535" y2="380" class="msg"/><polygon points="541,375 533,380 541,385" fill="#3f6fae"/>
+        <text x="560" y="374" class="mt">exit(code) / error(err)</text>
+
+        <line x1="535" y1="412" x2="961" y2="412" class="msg2"/><polygon points="955,407 963,412 955,417" fill="#b5793a"/>
+        <text x="550" y="406" class="mt">finish() 幂等 → evt:sessionExit</text>
+
+        <text x="40" y="462" class="mn">日志上限 5,000 行（Launcher） / UI 只留 2,000 行（App）——两级截断，避免长会话吃内存</text>
+      </svg>
+      <figcaption><b>图 4</b><span>启动时序。请求走 invoke，日志与退出走事件；<code>finish()</code> 是唯一结算点。</span></figcaption>
+    </figure>
+
+    <div class="file-tag">src/main/launch/launcher.ts · 75–95</div>
+<pre><span class="k">let</span> settled = <span class="k">false</span>
+<span class="k">const</span> <span class="f">finish</span> = (code: <span class="k">number</span> | <span class="k">null</span>, reason?: <span class="k">string</span>): <span class="k">void</span> =&gt; {
+  <span class="k">if</span> (settled) <span class="k">return</span>
+  settled = <span class="k">true</span>
+  <span class="k">const</span> current = <span class="k">this</span>.sessions.<span class="f">get</span>(session.id)
+  <span class="k">if</span> (!current) <span class="k">return</span>
+  current.running = <span class="k">false</span>
+  current.exitCode = code
+  <span class="k">this</span>.children.<span class="f">delete</span>(session.id)
+  <span class="k">if</span> (reason) <span class="k">this</span>.<span class="f">push</span>(session.id, <span class="s">'stderr'</span>, reason)
+  <span class="k">this</span>.<span class="f">push</span>(session.id, <span class="s">'system'</span>, <span class="s">`进程退出，退出码 ${code ?? '启动失败'}`</span>)
+  <span class="k">this</span>.hooks.<span class="f">onExit</span>(current)
+}
+child.<span class="f">on</span>(<span class="s">'error'</span>, (err) =&gt; <span class="f">finish</span>(-<span class="n">1</span>, <span class="s">`[启动失败] ${err.message}`</span>))
+child.<span class="f">on</span>(<span class="s">'exit'</span>, (code) =&gt; <span class="f">finish</span>(code))</pre>
+
+    <p>另外三个细节：<b>优先用 <code>_console.exe</code></b>（GUI 版拿不到 stdout）；<b>启动前注入环境变量</b>（JAVA_HOME / ANDROID_HOME / ANDROID_SDK_ROOT / gradle/bin 进 PATH），不改系统环境；<b>停止用 <code>taskkill /PID /T /F</code></b>，因为 Godot 编辑器会再拉起子进程，只 kill 父进程会留下孤儿。</p>
+
+    <h3>7.4 Scanner：异步、可取消、保留用户数据 <span class="tag">projects/scanner.ts · 170 行</span></h3>
+    <p>早期版本用同步 <code>readdirSync</code> 递归，主进程被卡住，窗口整片假死。现在的 <code>findProjectDirs()</code> 把待扫描目录放进 <code>pending</code>，每次取 8 个并发 <code>fsp.stat/readdir</code>；每轮开始检查 <code>signal.aborted</code>，一旦取消就抛 <code>ScanCancelledError</code>。</p>
+
+    <figure>
+      <svg viewBox="0 0 1120 360" role="img" aria-label="项目扫描流水线">
+        <style>
+          .sb { fill:#151a23; stroke:#2f3746; rx:9; }
+          .st2 { font:600 11px var(--sans); fill:#e7eaf0; }
+          .sd { font:400 9.6px var(--mono); fill:#8b93a1; }
+          .sa { stroke:#3f6fae; stroke-width:1.5; fill:none; }
+          .sr { stroke:#a05a5a; stroke-width:1.2; fill:none; stroke-dasharray:4 4; }
+          .sc { font:400 10px var(--sans); fill:#6c7788; }
+        </style>
+
+        <rect x="28" y="58" width="170" height="66" class="sb"/>
+        <text x="42" y="80" class="st2">projectRoots</text>
+        <text x="42" y="98" class="sd">设置里的多个根目录</text>
+        <text x="42" y="113" class="sd">scanDepth = 4</text>
+
+        <rect x="228" y="58" width="240" height="66" class="sb"/>
+        <text x="242" y="80" class="st2">findProjectDirs()</text>
+        <text x="242" y="98" class="sd">每批 8 目录并发 fsp.stat/readdir</text>
+        <text x="242" y="113" class="sd">SKIP_DIRS 剪枝：.godot/.git/build…</text>
+
+        <rect x="498" y="58" width="210" height="66" class="sb"/>
+        <text x="512" y="80" class="st2">readProjectAt()</text>
+        <text x="512" y="98" class="sd">parseProjectGodot(text)</text>
+        <text x="512" y="113" class="sd">name/version/renderer/dotnet/icon</text>
+
+        <rect x="738" y="58" width="170" height="66" class="sb"/>
+        <text x="752" y="80" class="st2">pickEngineForProject()</text>
+        <text x="752" y="98" class="sd">dotnet → mono 池</text>
+        <text x="752" y="113" class="sd">同 minor 优先，否则最新</text>
+
+        <rect x="938" y="58" width="154" height="66" class="sb"/>
+        <text x="952" y="80" class="st2">Db.upsertProject()</text>
+        <text x="952" y="98" class="sd">保留 tags/favorite</text>
+        <text x="952" y="113" class="sd">openCount/lastOpenedAt</text>
+
+        <line x1="198" y1="91" x2="224" y2="91" class="sa"/><polygon points="218,86 226,91 218,96" fill="#3f6fae"/>
+        <line x1="468" y1="91" x2="494" y2="91" class="sa"/><polygon points="488,86 496,91 488,96" fill="#3f6fae"/>
+        <line x1="708" y1="91" x2="734" y2="91" class="sa"/><polygon points="728,86 736,91 728,96" fill="#3f6fae"/>
+        <line x1="908" y1="91" x2="934" y2="91" class="sa"/><polygon points="928,86 936,91 928,96" fill="#3f6fae"/>
+
+        <rect x="228" y="190" width="240" height="56" class="sb" stroke="#7a3d3d"/>
+        <text x="242" y="211" class="st2" fill="#efb0b2">AbortSignal</text>
+        <text x="242" y="229" class="sd">throw ScanCancelledError</text>
+        <text x="242" y="241" class="sd">上层区分“取消”与真正错误</text>
+        <line x1="348" y1="124" x2="348" y2="186" class="sr"/>
+
+        <rect x="498" y="190" width="210" height="56" class="sb"/>
+        <text x="512" y="211" class="st2">evt:changed</text>
+        <text x="512" y="229" class="sd">App.setProjects(新数组)</text>
+        <text x="512" y="241" class="sd">ProjectsPage 重新渲染卡片</text>
+        <line x1="560" y1="124" x2="560" y2="186" class="sa"/><polygon points="555,180 560,188 565,180" fill="#3f6fae"/>
+
+        <text x="28" y="300" class="sc">同一时间只保留一个扫描：新扫描会先 abort 上一次，scanController 在 finally 里清空。</text>
+        <text x="28" y="322" class="sc">refreshProject 只更新 detected/missing，不覆盖用户手动锁定的 engineId。</text>
+      </svg>
+      <figcaption><b>图 5</b><span>扫描流水线。取消是“正常分支”，不是异常崩溃；上层用错误名区分并 toast“扫描已停止”。</span></figcaption>
+    </figure>
+
+    <div class="file-tag">src/main/projects/scanner.ts · 109–133</div>
+<pre><span class="k">while</span> (pending.length &gt; <span class="n">0</span>) {
+  <span class="f">throwIfAborted</span>()
+  <span class="k">const</span> batch = pending.<span class="f">splice</span>(<span class="n">0</span>, <span class="n">8</span>)
+  <span class="k">const</span> results = <span class="k">await</span> Promise.<span class="f">all</span>(batch.<span class="f">map</span>(<span class="k">async</span> (node) =&gt; {
+    <span class="f">throwIfAborted</span>()
+    <span class="k">try</span> {
+      <span class="k">const</span> stat = <span class="k">await</span> fsp.<span class="f">stat</span>(<span class="f">join</span>(node.dir, <span class="s">'project.godot'</span>))
+      <span class="k">if</span> (stat.<span class="f">isFile</span>()) <span class="k">return</span> { project: node.dir, children: [] }
+    } <span class="k">catch</span> { <span class="c">/* 不是项目，继续往下 */</span> }
+    <span class="c">// …读子目录，过滤 SKIP_DIRS / 隐藏目录</span>
+  }))
+  <span class="c">// …项目入结果，非项目继续入 pending</span>
+}</pre>
+
+    <p><b>“保留用户数据”是扫描里最容易被忽略的一段。</b>重新扫描到已存在的项目时，不是直接覆盖整个对象，而是只取新检测到的字段，把 <code>tags</code>、<code>favorite</code>、<code>openCount</code>、<code>lastOpenedAt</code>、<code>addedAt</code> 保留下来；<code>engineId</code> 则看 <code>engineLocked</code>——自动绑定的项目跟随 <code>project.godot</code> 重算，手动锁定的不动。</p>
+
+    <h3>7.5 EnvCheck：只读体检，检测顺序就是优先级 <span class="tag">env/check.ts · 118 行</span></h3>
+    <p><code>checkEnv()</code> 不写任何文件，只回答“现在这台机器有什么”。每个工具都有明确的回退链：</p>
+    <table class="tbl">
+      <thead><tr><th>项</th><th>检测顺序（先命中先用）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td class="em">JDK</td><td><code>JAVA_HOME</code> → <code>components/jdk/*</code></td><td>先读 <code>release</code> 里的 <code>JAVA_VERSION</code>，没有再跑 <code>java -version</code></td></tr>
+        <tr><td class="em">Android SDK</td><td><code>ANDROID_HOME</code> → <code>ANDROID_SDK_ROOT</code> → <code>components/android-sdk</code> → <code>%LOCALAPPDATA%\\Android\\Sdk</code></td><td>查 <code>platform-tools/adb.exe</code>、<code>build-tools</code>、<code>platforms</code></td></tr>
+        <tr><td class="em">.NET</td><td>系统 PATH 的 <code>dotnet</code></td><td><code>dotnet --list-sdks</code> 解析版本行</td></tr>
+        <tr><td class="em">Git</td><td>系统 PATH</td><td><code>git --version</code></td></tr>
+        <tr><td class="em">导出模板</td><td><code>%APPDATA%\\Godot\\export_templates\\*</code></td><td>每个目录读 <code>version.txt</code>，没有就忽略</td></tr>
+      </tbody>
+    </table>
+    <p class="small muted">同一个 SDK 可能既在系统里、又在 Hub 组件库里。<code>managed</code> 字段专门描述“Hub 自己装的”，与 <code>androidSdk</code> 的系统检测分开；模块弹窗里的三态徽标（已安装 / 复用系统 / 待安装）就是靠这两组数据判断的。</p>
+  </section>
+
+  <!-- ================= 8 渲染层 ================= -->
+  <section id="renderer">
+    <div class="sec-head"><span class="sec-no">08</span><h2>渲染层：App 就是 store，页面只负责长相</h2></div>
+    <p class="lede">没有 Redux、Zustand、Context。所有跨页面状态都放在 <code>App.tsx</code> 的 18 个 <code>useState</code> 里，页面通过 props 拿数据、通过回调发请求。对单窗口、四个页面的应用，这比引入状态库更直接：<b>数据从哪来、改动落到哪，只有一条路径。</b></p>
+
+    <table class="tbl">
+      <thead><tr><th>分组</th><th>state</th><th>用途 / 谁在改</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="2" class="em">导航</td><td class="mono">page / search</td><td>当前页签、项目搜索词；只由 UI 事件改</td></tr>
+        <tr><td class="mono">openProjectId</td><td>抽屉打开的项目；卡片点击、托盘 <code>evt:openProject</code> 都会改</td></tr>
+        <tr><td rowspan="4" class="em">核心数据</td><td class="mono">engines / projects</td><td>来自初始 <code>enginesList / projectsList</code>，之后由 <code>evt:changed</code> 整体替换</td></tr>
+        <tr><td class="mono">settings</td><td>设置页保存后由 <code>settingsSet</code> 返回新对象</td></tr>
+        <tr><td class="mono">env</td><td>启动时异步检查；工具链页、安装 done、改组件库后重新查</td></tr>
+        <tr><td class="mono">gitMap / gitLoading</td><td>打开抽屉时按项目 id 单独查 Git，失败存 null</td></tr>
+        <tr><td rowspan="4" class="em">任务 / 会话</td><td class="mono">jobs / sessions</td><td>初值来自 <code>jobsList/sessions</code>，之后由 <code>evt:job</code> / <code>evt:sessionExit</code> 增量更新</td></tr>
+        <tr><td class="mono">logs</td><td><code>Record&lt;sessionId, LogLine[]&gt;</code>，上限 2,000 行/会话</td></tr>
+        <tr><td class="mono">activeSessionId</td><td>决定 LogPanel 显示哪个会话</td></tr>
+        <tr><td class="mono">scanning</td><td>扫描/引擎扫描共用，按钮在“扫描目录 / 停止扫描”之间切换</td></tr>
+        <tr><td rowspan="3" class="em">弹窗</td><td class="mono">installOpen / newProjectOpen</td><td>两个全屏弹窗的开关</td></tr>
+        <tr><td class="mono">moduleEngine</td><td>非空时打开“管理模块”，传当前引擎</td></tr>
+        <tr><td class="mono">toast</td><td>统一提示，错误 5s、普通 2.8s 自动消失</td></tr>
+      </tbody>
+    </table>
+
+    <h3>事件订阅：一次挂载，五个方向 <span class="tag">App.tsx · 62–122</span></h3>
+    <table class="tbl">
+      <thead><tr><th>事件</th><th>payload</th><th>App 里做什么</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">evt:changed</td><td class="mono">{ engines, projects }</td><td><code>setEngines</code> + <code>setProjects</code> 整体替换，所有页面立刻看到新数据</td></tr>
+        <tr><td class="mono">evt:job</td><td class="mono">Job</td><td>按 id upsert；<code>state==='done'</code> 时重新 <code>envCheck()</code>（因为装了新组件）</td></tr>
+        <tr><td class="mono">evt:log</td><td class="mono">LogLine</td><td>追加到对应 session，<code>slice(-2000)</code> 防止无限增长</td></tr>
+        <tr><td class="mono">evt:sessionExit</td><td class="mono">Session</td><td>替换 session；toast 退出码，非 0 标红</td></tr>
+        <tr><td class="mono">evt:openProject</td><td class="mono">projectId</td><td>切到项目页并设置 <code>openProjectId</code>，抽屉自动打开</td></tr>
+      </tbody>
+    </table>
+
+    <p><b>为什么页面不自己订阅？</b>如果每个页面各自 <code>onChanged</code>，同一事件会被处理多次，卸载时还要各自清理。统一在 App 订阅、统一清理，页面保持纯函数式，调试时只需要看一个地方。</p>
+
+    <div class="callout">“props 向下、回调向上”的代价是 App 很长（448 行）。这是有意为之：所有写操作都集中在 <code>handleLaunch</code>、<code>handleInstall</code>、<code>handleCreateProject</code> 等十几个函数里，出问题只需要在这一个文件里搜。真要拆分，第一步是把这些 handler 抽成自定义 hook，而不是先引入状态库。</div>
+  </section>
+
+  <!-- ================= 9 数据模型 ================= -->
+  <section id="data">
+    <div class="sec-head"><span class="sec-no">09</span><h2>数据模型：六种对象，三条关系</h2></div>
+    <p class="lede">所有持久化对象都定义在 <code>shared/types.ts</code>，渲染层拿到的就是这些结构的副本。<b>数据库里没有外键，关系靠 id 字段和运行时校验维持</b>；理解每个字段的“谁写、谁读”，比记住类型更重要。</p>
+
+    <figure>
+      <svg viewBox="0 0 1120 470" role="img" aria-label="数据模型">
+        <style>
+          .eb { fill:#151a23; stroke:#2f3746; rx:9; }
+          .eh { font:600 12px var(--sans); fill:#e7eaf0; }
+          .ef { font:400 9.6px/1.5 var(--mono); fill:#96a0b1; }
+          .rel { stroke:#3f6fae; stroke-width:1.4; fill:none; }
+          .rel2 { stroke:#b5793a; stroke-width:1.2; fill:none; stroke-dasharray:4 4; }
+          .rl { font:400 9.5px var(--sans); fill:#7f8b9d; }
+        </style>
+
+        <rect x="30" y="26" width="260" height="150" class="eb"/>
+        <text x="44" y="48" class="eh">Engine</text>
+        <text x="44" y="68" class="ef">id: godot-4.7.2-stable-mono-win-x64</text>
+        <text x="44" y="84" class="ef">version / channel / flavor</text>
+        <text x="44" y="100" class="ef">exePath / consolePath?</text>
+        <text x="44" y="116" class="ef">source: manual | downloaded</text>
+        <text x="44" y="132" class="ef">isDefault? / isMissing? / sizeBytes</text>
+
+        <rect x="350" y="26" width="300" height="170" class="eb"/>
+        <text x="364" y="48" class="eh">Project</text>
+        <text x="364" y="68" class="ef">id: p-&lt;sha1(path 小写) 前 12&gt;</text>
+        <text x="364" y="84" class="ef">path / name / missing</text>
+        <text x="364" y="100" class="ef">engineId? / engineLocked?</text>
+        <text x="364" y="116" class="ef">detected: version / renderer / dotnet</text>
+        <text x="364" y="132" class="ef">tags / favorite / iconDataUrl?</text>
+        <text x="364" y="148" class="ef">openCount / lastOpenedAt / addedAt</text>
+
+        <rect x="710" y="26" width="250" height="150" class="eb"/>
+        <text x="724" y="48" class="eh">Settings</text>
+        <text x="724" y="68" class="ef">projectRoots / extraEngineRoots</text>
+        <text x="724" y="84" class="ef">scanDepth / theme（死字段）</text>
+        <text x="724" y="100" class="ef">confirmVersionMismatch</text>
+        <text x="724" y="116" class="ef">closeToTray = true</text>
+        <text x="724" y="132" class="ef">componentsRoot = ''（默认目录）</text>
+
+        <rect x="30" y="250" width="250" height="140" class="eb"/>
+        <text x="44" y="272" class="eh">Job</text>
+        <text x="44" y="292" class="ef">id / itemId / title</text>
+        <text x="44" y="308" class="ef">state: 7 态</text>
+        <text x="44" y="324" class="ef">receivedBytes / totalBytes</text>
+        <text x="44" y="340" class="ef">speedBps / message? / error?</text>
+
+        <rect x="350" y="270" width="300" height="120" class="eb"/>
+        <text x="364" y="292" class="eh">Session</text>
+        <text x="364" y="312" class="ef">id / projectId / engineId / mode</text>
+        <text x="364" y="328" class="ef">pid / startedAt</text>
+        <text x="364" y="344" class="ef">running / exitCode?</text>
+
+        <rect x="710" y="250" width="300" height="160" class="eb"/>
+        <text x="724" y="272" class="eh">CatalogItem</text>
+        <text x="724" y="292" class="ef">id / kind / label / version</text>
+        <text x="724" y="308" class="ef">url（必须 https）/ mirrors?</text>
+        <text x="724" y="324" class="ef">sizeBytes / checksum?</text>
+        <text x="724" y="340" class="ef">strategy: unzip | tpz-to-godot | dotnet-script</text>
+        <text x="724" y="356" class="ef">requires? / publishedAt?</text>
+
+        <line x1="290" y1="100" x2="346" y2="100" class="rel"/><polygon points="340,95 348,100 340,105" fill="#3f6fae"/>
+        <text x="296" y="92" class="rl">engineId 0..1</text>
+
+        <line x1="500" y1="196" x2="500" y2="266" class="rel"/><polygon points="495,260 500,268 505,260" fill="#3f6fae"/>
+        <text x="510" y="234" class="rl">1..n（同一项目可多次启动）</text>
+
+        <text x="724" y="188" class="rl">componentsRoot 决定组件库位置</text>
+
+        <text x="724" y="430" class="rl">install(item) → Job（1:1）</text>
+      </svg>
+      <figcaption><b>图 6</b><span>数据模型。Engine/Project/Settings/Job/Session 持久化或运行期存在；CatalogItem 来自网络；EnvReport 是每次现场计算的只读快照。</span></figcaption>
+    </figure>
+
+    <h3>三条必须记住的不变量</h3>
+    <ol>
+      <li><b><code>isDefault</code> 最多一个。</b><code>Db.upsertEngine()</code> 与 <code>setDefaultEngine()</code> 都会把其他引擎清掉。UI 里的“默认”标记不是渲染时算的，而是持久化时保证的。</li>
+      <li><b><code>engineId</code> 与 <code>engineLocked</code> 一起读。</b>只看 <code>engineId</code> 会误判：自动绑定的项目，<code>engineId</code> 是“上次算出来的结果”，下次扫描可能变；只有 <code>engineLocked=true</code> 才表示用户手动指定。</li>
+      <li><b><code>Session.running</code> 是唯一运行判据。</b>不要在 UI 里用“有没有 session”判断，退出后 session 还在（用于日志与退出码），但 <code>running=false</code>；删除/启动/移除引擎都查这个字段。</li>
+    </ol>
+
+    <p class="small muted">项目 id 不是随机 UUID，而是 <code>p-${sha1(路径小写).slice(0,12)}</code>。这样同一个目录无论从扫描、添加还是新建进来，都会命中同一条记录——去重不需要额外索引。</p>
+  </section>
+
+  <!-- ================= 10 磁盘布局 ================= -->
+  <section id="disk">
+    <div class="sec-head"><span class="sec-no">10</span><h2>磁盘布局：三类数据，三个位置</h2></div>
+    <p class="lede">把“配置”“缓存”“大文件”分开放，是这个项目能安全清理、迁移组件库的前提。<b>Roaming 放用户数据，Local 放可重新下载的引擎/组件，Godot 自己的目录只写导出模板。</b></p>
+
+    <table class="tbl">
+      <thead><tr><th>路径</th><th>内容</th><th>可删吗</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">%APPDATA%\\GodotHub\\godothub.json</td><td>引擎登记、项目登记、设置</td><td>删了等于恢复出厂；项目文件不受影响</td></tr>
+        <tr><td class="mono">%APPDATA%\\GodotHub\\store\\godot-releases.json</td><td>引擎清单缓存（24h）</td><td>可删，下次重新拉</td></tr>
+        <tr><td class="mono">%APPDATA%\\GodotHub\\store\\adoptium.json / android-repository.json</td><td>JDK / Android 清单缓存</td><td>可删</td></tr>
+        <tr><td class="mono">%APPDATA%\\GodotHub\\store\\downloads\\</td><td><code>&lt;jobId&gt;-&lt;文件名&gt;.zip</code> 下载中间文件</td><td>可删；安装成功会主动删</td></tr>
+        <tr><td class="mono">%LOCALAPPDATA%\\GodotHub\\engines\\godot-4.7.2-stable-mono-windows-x64\\</td><td>下载安装的引擎目录</td><td>可删（“删除引擎”走回收站）</td></tr>
+        <tr><td class="mono">components\\jdk\\&lt;ver&gt; / android-sdk\\… / gradle\\&lt;ver&gt;</td><td>Hub 统一组件库（默认 Local，可改盘）</td><td>可删；启动时环境变量会失效</td></tr>
+        <tr><td class="mono">%APPDATA%\\Godot\\export_templates\\&lt;version&gt;</td><td>Godot 导出模板</td><td>可删；对应版本无法导出</td></tr>
+      </tbody>
+    </table>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="ico">WHY “store” NOT “cache”</div>
+        <h4>Chromium 会清理 Cache 目录</h4>
+        <p>代码注释写得很清楚：Electron/Chromium 会占用 <code>userData\\Cache</code> 并定期清理，之前清单缓存就因此被清空过。所以缓存目录叫 <code>store</code>，不叫 <code>cache</code>。这是“命名影响行为”的真实案例。</p>
+      </div>
+      <div class="card">
+        <div class="ico">WHY LIVE BINDING</div>
+        <h4>组件库可以换盘，但引用方不重启</h4>
+        <p><code>componentsDir</code> 是 <code>paths.ts</code> 的导出变量，<code>setComponentsRoot()</code> 直接改它。Installer、Launcher、EnvCheck 通过 import 读取，拿到的永远是当前值——不需要依赖注入，也不需要重启应用。</p>
+      </div>
+    </div>
+
+    <p><b>切换组件库时</b>，<code>components:rootChange</code> 有两种模式：只切路径（旧目录保留），或 <code>moveExisting=true</code> 递归 <code>cp</code> 后删旧目录；返回 <code>movedBytes</code> 让 UI 提示迁移量。迁移失败会抛错并保留原目录，不会出现“切了一半”的状态。</p>
+  </section>
+
+  <!-- ================= 11 设计取舍 ================= -->
+  <section id="design">
+    <div class="sec-head"><span class="sec-no">11</span><h2>设计取舍：那些“删了会出事”的代码</h2></div>
+    <p class="lede">这份代码最值得学的不是功能，而是它如何处理失败。下面十条，每条都对应一个真实踩过的坑；读源码时看到“奇怪的多一行”，大概率就是这里。</p>
+
+    <div class="note-list">
+      <div class="note"><div class="no">01</div><div><h4>持久化：防抖 + 原子替换 + 退出 flush</h4><p>120ms 合并连续写；<code>.tmp</code> 写完再 <code>rename</code>；<code>before-quit</code> 强制落盘。三者缺一，都会出现“卡顿 / 半截 JSON / 丢最后一次修改”。</p></div></div>
+      <div class="note"><div class="no">02</div><div><h4>子进程：<code>settled</code> 保证只结算一次</h4><p><code>error</code> 与 <code>exit</code> 都可能触发；不幂等就会重复 toast、重复删 session，或者永远停在 running。</p></div></div>
+      <div class="note"><div class="no">03</div><div><h4>下载：校验失败立即删残包</h4><p>否则“重试”看到本地字节数已够，会直接复用坏包，形成永远校验失败的循环。</p></div></div>
+      <div class="note"><div class="no">04</div><div><h4>取消：只允许下载阶段，解压/校验拒绝</h4><p>半解压目录比“没装成”更糟：下次可能被误认为已安装。宁可让用户等几秒，也不留下不确定状态。</p></div></div>
+      <div class="note"><div class="no">05</div><div><h4>扫描：异步 + AbortSignal + 保留用户字段</h4><p>同步递归会卡死主进程；不可取消会让用户以为应用挂了；覆盖整个 Project 会丢掉标签、收藏、打开次数。</p></div></div>
+      <div class="note"><div class="no">06</div><div><h4>引擎绑定：<code>engineLocked</code> 区分“自动”与“手动”</h4><p>同一个 <code>engineId</code> 字段承载两种语义，必须配一个布尔值。自动项目升级版本后要换引擎，手动项目则不能偷偷换。</p></div></div>
+      <div class="note"><div class="no">07</div><div><h4>删除：一律走回收站 + 目录边界校验</h4><p><code>shell.trashItem</code> 可还原；<code>isInsideDir()</code> 防止把 <code>D:\\Godot</code> 这种安装库外的目录整个删掉；项目删除还要求顶层有 <code>project.godot</code>。</p></div></div>
+      <div class="note"><div class="no">08</div><div><h4>安装：先写临时目录，再 rename</h4><p>同卷 rename 是原子操作；跨卷时 <code>settleInto</code> 退化为 <code>cp + rm</code>。失败最多留下 <code>.tmp-xxx</code>，清理即可，不会污染最终目录。</p></div></div>
+      <div class="note"><div class="no">09</div><div><h4>错误文案：主进程写人话，渲染层剥前缀</h4><p>Electron 会把 handler 的错误包装成 <code>Error invoking remote method…</code>；<code>errText()</code> 统一剥掉，避免用户看到内部实现。</p></div></div>
+      <div class="note"><div class="no">10</div><div><h4>环境变量：只注入子进程，不改系统</h4><p><code>buildEnv()</code> 复制 <code>process.env</code> 后追加 JAVA_HOME / ANDROID_HOME / PATH。关掉应用，系统环境保持原样。</p></div></div>
+    </div>
+
+    <div class="callout red"><b>已知的缺口（代码里还没做）：</b>没有 CSP（<code>index.html</code> 无 meta CSP）；<code>fetch</code> 没有超时与镜像回退；删除/卸载确认仍是 <code>window.confirm</code>；没有自动更新与代码签名；<code>Settings.theme</code> 是死字段。读代码时看到这些不要以为是遗漏的“最佳实践”，它们是下一轮要补的。</div>
+  </section>
+
+  <!-- ================= 12 构建发布 ================= -->
+  <section id="build">
+    <div class="sec-head"><span class="sec-no">12</span><h2>构建与发布：从源码到两个 exe</h2></div>
+    <p class="lede"><code>npm run build</code> 只负责编译；<code>electron-builder</code> 才负责打包。两者之间有一个 Windows 特有的坑：签名工具会改写 exe 资源，导致自定义图标/版本信息丢失，所以打包流程被拆成三步。</p>
+
+    <table class="tbl">
+      <thead><tr><th>命令 / 配置</th><th>做什么</th><th>产物</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">npm run typecheck</td><td>node + web 两套 tsconfig 分别检查</td><td>无输出即通过</td></tr>
+        <tr><td class="mono">npm run build</td><td><code>electron-vite build</code></td><td><code>out/main</code> <code>out/preload</code> <code>out/renderer</code></td></tr>
+        <tr><td class="mono">electron-builder --win dir</td><td>先出未打包目录（关闭 signAndEditExecutable）</td><td><code>release/win-unpacked/</code></td></tr>
+        <tr><td class="mono">rcedit</td><td>写入图标、产品名、版本信息</td><td>修改 <code>Godot Hub.exe</code></td></tr>
+        <tr><td class="mono">electron-builder --win nsis portable --prepackaged</td><td>用已改好的目录出安装包与便携版</td><td><code>Godot Hub Setup 0.1.0.exe</code> / <code>Godot Hub 0.1.0.exe</code></td></tr>
+      </tbody>
+    </table>
+
+    <p><b>命名上有一个刻意的不一致：</b>产品名是带空格的 <code>Godot Hub</code>，但 appId、数据目录、User-Agent 都是 <code>GodotHub</code>。前者给人看，后者给系统看；改产品名不会导致用户数据“搬家”。</p>
+
+    <p class="small muted">打包配置里 <code>files: ["out/**/*"]</code> 表示只带编译产物，源码与 scripts 不进安装包；<code>extraResources</code> 单独带 <code>resources/icon.png</code>，因为托盘/窗口图标在运行时要按 <code>process.resourcesPath</code> 找它。</p>
+  </section>
+
+  <!-- ================= 13 学习路线 ================= -->
+  <section id="learn">
+    <div class="sec-head"><span class="sec-no">13</span><h2>学习路线：七步读完这个项目</h2></div>
+    <p class="lede">不要从 <code>App.tsx</code> 第一行开始读。按“协议 → 入口 → 服务 → UI”的顺序，每层只问三个问题：<b>谁能碰文件？数据长什么样？失败怎么回去？</b></p>
+
+    <ol>
+      <li><b>先看骨架（10 分钟）</b>：<code>package.json</code> 的 scripts、<code>electron.vite.config.ts</code> 的三个入口。知道 out 目录怎么来的。</li>
+      <li><b>再看数据（20 分钟）</b>：<code>shared/types.ts</code> 六个接口 + <code>shared/parsers.ts</code>。先认识 Engine / Project / Job，后面所有代码都是在填这些字段。</li>
+      <li><b>看协议（15 分钟）</b>：<code>shared/ipc.ts</code> 的通道表 + <code>shared/api.ts</code> 的方法签名。不必背，建立“一个通道对应一个能力”的映射。</li>
+      <li><b>看桥（10 分钟）</b>：<code>preload/index.ts</code>。注意 <code>subscribe()</code> 返回退订函数，这是 React 副作用能干净清理的关键。</li>
+      <li><b>看主进程入口（20 分钟）</b>：<code>main/index.ts</code> 的启动顺序 + <code>main/ipc.ts</code> 挑三个 handler（scan / install / launch）看参数校验。</li>
+      <li><b>深挖一个服务（40 分钟）</b>：推荐 <code>installer.ts</code> + <code>jobs.ts</code> + <code>download.ts</code> 三件套。它是“异步任务 + 文件 + 失败回滚”的完整样本。</li>
+      <li><b>最后看 UI（30 分钟）</b>：<code>App.tsx</code> 的 18 个 state 与五个订阅，然后随便挑一个页面看 props 怎么流动。此时你会觉得 UI 很简单，因为复杂逻辑都在主进程。</li>
+    </ol>
+
+    <h3>如果要加功能，改哪里 <span class="tag">扩展配方</span></h3>
+    <div class="grid2">
+      <div class="card">
+        <div class="ico">RECIPE 01 · 新页面</div>
+        <h4>四步，不需要动主进程</h4>
+        <p>1）<code>components/Sidebar.tsx</code> 的 <code>Page</code> 联合类型加一项；2）<code>App.tsx</code> 的 <code>pageMeta</code> 加标题；3）新建 <code>pages/XxxPage.tsx</code>，只收 props；4）在 <code>&lt;section className="content"&gt;</code> 里加条件渲染。若是纯展示页，到此为止。</p>
+      </div>
+      <div class="card">
+        <div class="ico">RECIPE 02 · 新 IPC</div>
+        <h4>五处同名，顺序不能反</h4>
+        <p>1）<code>shared/ipc.ts</code> 加通道常量；2）<code>shared/api.ts</code> 加方法签名；3）<code>preload/index.ts</code> 加一行 invoke；4）<code>main/ipc.ts</code> 加 handler（先校验参数）；5）渲染层通过 <code>window.api</code> 调。类型检查会帮你抓漏。</p>
+      </div>
+      <div class="card">
+        <div class="ico">RECIPE 03 · 新清单源</div>
+        <h4>只要返回 CatalogItem[]</h4>
+        <p>在 <code>main/catalog/</code> 新建一个 <code>fetchXxx()</code>，做缓存与解析；然后加进 <code>catalog/index.ts</code> 的 <code>Promise.allSettled</code>。安装侧不用改，只要 <code>strategy</code> 是已有的 <code>unzip</code>。</p>
+      </div>
+      <div class="card">
+        <div class="ico">RECIPE 04 · 新组件类型</div>
+        <h4>从类型到落盘一条链</h4>
+        <p><code>ComponentKind</code> 加值 → <code>installer.start()</code> 加分支 → <code>install/components.ts</code> 加落盘函数 → <code>env/check.ts</code> 加检测 → 工具链/模块 UI 加入口。少一环就会出现“装了但界面不认”。</p>
+      </div>
+    </div>
+
+    <div class="callout blue"><b>读源码时最值得反复看的三段：</b><code>Db.flush()</code>（原子写）、<code>Launcher.finish()</code>（幂等结算）、<code>Scanner.findProjectDirs()</code>（异步并发 + 取消）。这三段分别代表持久化、进程、扫描三个领域里最常见的坑。</div>
+  </section>
+
+  <!-- ================= 14 文件索引 ================= -->
+  <section id="index">
+    <div class="sec-head"><span class="sec-no">14</span><h2>关键文件索引</h2></div>
+    <p class="lede">按“读它的理由”排序，而不是按目录排序。行号对应当前工作区。</p>
+    <table class="tbl">
+      <thead><tr><th>文件</th><th>行数</th><th>为什么读它</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">src/main/index.ts</td><td>139</td><td>组合根：对象创建顺序、托盘、单实例、退出清理</td></tr>
+        <tr><td class="mono">src/main/ipc.ts</td><td>431</td><td>36 个能力的入口，所有参数校验与安全边界</td></tr>
+        <tr><td class="mono">src/main/store/db.ts</td><td>103</td><td>单文件持久化、防抖、原子写、upsert 语义</td></tr>
+        <tr><td class="mono">src/main/install/installer.ts</td><td>199</td><td>四类安装策略、SHA 校验、临时目录落盘</td></tr>
+        <tr><td class="mono">src/main/download/jobs.ts</td><td>113</td><td>并发 2 队列、暂停/恢复/取消的状态机</td></tr>
+        <tr><td class="mono">src/main/download/download.ts</td><td>82</td><td>Range 续传、200/416 分支、流式写盘</td></tr>
+        <tr><td class="mono">src/main/launch/launcher.ts</td><td>146</td><td>spawn、日志、幂等结算、taskkill、环境注入</td></tr>
+        <tr><td class="mono">src/main/projects/scanner.ts</td><td>170</td><td>异步扫描、取消、项目 id、保留用户字段</td></tr>
+        <tr><td class="mono">src/main/env/check.ts</td><td>118</td><td>系统环境与 Hub 组件库的检测优先级</td></tr>
+        <tr><td class="mono">src/shared/types.ts</td><td>145</td><td>所有数据结构的“字典”</td></tr>
+        <tr><td class="mono">src/shared/parsers.ts</td><td>161</td><td>版本号、资产名、project.godot 的纯函数解析</td></tr>
+        <tr><td class="mono">src/preload/index.ts</td><td>57</td><td>window.api 的唯一实现，36 个映射 + 5 个订阅</td></tr>
+        <tr><td class="mono">src/renderer/src/App.tsx</td><td>448</td><td>18 个 state、五个事件订阅、所有写操作 handler</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <span>Godot Hub · 代码结构解析 · 基于当前工作区实测源码</span>
+    <span>生成于 2026-12 · 5,200 行 TS/TSX / 36 IPC / 5 事件</span>
+  </footer>
+</div>
+<script>
+  // 给 SVG 方框补圆角：部分浏览器不认 CSS 的 rx 属性
+  document.querySelectorAll('svg rect').forEach(function (r) {
+    if (!r.hasAttribute('rx')) r.setAttribute('rx', '8')
+  })
+</script>
+</body>
+</html>

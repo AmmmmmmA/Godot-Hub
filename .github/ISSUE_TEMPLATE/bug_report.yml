@@ -1,0 +1,62 @@
+name: Bug report
+description: 功能不对、崩溃、界面错位
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        贴日志或配置前，请先删掉里面的个人路径（`C:\Users\你的名字\...`）。
+  - type: input
+    id: version
+    attributes:
+      label: Godot Hub 版本
+      description: 侧栏底部或安装包文件名里的版本号，源码运行请写 commit
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows 版本
+      placeholder: Windows 11 23H2 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开「引擎」页
+        2. 点某引擎的「管理模块」
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 有截图或控制台报错就贴上来
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 相关模块
+      options:
+        - 引擎库 / 扫描
+        - 下载与安装
+        - 项目库 / 扫描
+        - 启动器
+        - 模块与工具链
+        - 新建项目
+        - 设置 / 托盘
+        - 其它
+    validations:
+      required: true

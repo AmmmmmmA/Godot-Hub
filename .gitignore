@@ -1,0 +1,33 @@
+# 依赖与产物
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# 日志与系统杂物
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器 / IDE
+.vscode/
+.idea/
+*.swp
+
+# 环境变量与本地配置
+.env
+.env.*
+*.local
+
+# 本机快捷方式（个人文件，不入库）
+*.lnk
+
+# 一次性探针脚本（开发期截图/冒烟工具，不属于产品代码）
+scripts/smoke-*.mjs
+scripts/shots*.mjs
+scripts/shot-*.mjs
+scripts/probe-*.mjs
+scripts/_*.mjs
+scripts/raster-official.mjs
