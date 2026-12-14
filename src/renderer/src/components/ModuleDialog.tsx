@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import type { CatalogItem, Engine, EnvReport } from '../../../shared/types'
 import { formatBytes } from '../../../shared/parsers'
+import { useT } from '../i18n'
 import { errText } from '../lib/format'
 import { IconX } from './icons'
 
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: Props): JSX.Element {
+  const t = useT()
   const [items, setItems] = useState<CatalogItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -121,7 +123,7 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
 
   const removeComponent = (kind: 'jdk' | 'gradle' | 'android', version?: string): void => {
     const label = kind === 'jdk' ? 'OpenJDK' : kind === 'gradle' ? 'Gradle' : 'Android SDK'
-    if (!window.confirm(`从组件库中删除 ${label}？该目录下的文件会被移除。`)) return
+    if (!window.confirm(t('从组件库中删除 {label}？该目录下的文件会被移除。', { label }))) return
     void onUninstall(kind, version)
   }
 
@@ -131,7 +133,10 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h2 className="modal-title">
-              管理模块以用于 {engine.version} {engine.flavor === 'mono' ? '.NET' : '标准版'}
+              {t('管理模块以用于 {version} {flavor}', {
+                version: engine.version,
+                flavor: engine.flavor === 'mono' ? '.NET' : t('标准版')
+              })}
             </h2>
             <span className="badge">{engine.channel}</span>
             <div className="spacer" />
@@ -141,34 +146,39 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
           </div>
           <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: 12, color: 'var(--muted)' }}>
             <span>
-              已选 <b style={{ color: 'var(--text)' }}>{downloadBytes ? formatBytes(downloadBytes) : '0 B'}</b> · 下载
+              {t('已选')}{' '}
+              <b style={{ color: 'var(--text)' }}>{downloadBytes ? formatBytes(downloadBytes) : '0 B'}</b>
+              {' · '}
+              {t('下载')}
             </span>
             <span>
-              磁盘占用约{' '}
+              {t('磁盘占用约')}{' '}
               <b style={{ color: enough ? 'var(--text)' : 'var(--danger)' }}>
                 {diskBytes ? formatBytes(diskBytes) : '—'}
               </b>
             </span>
-            <span>可用 {freeBytes ? formatBytes(freeBytes) : '—'}</span>
-            {!enough && <span style={{ color: 'var(--danger)' }}>空间不足</span>}
+            <span>
+              {t('可用')} {freeBytes ? formatBytes(freeBytes) : '—'}
+            </span>
+            {!enough && <span style={{ color: 'var(--danger)' }}>{t('空间不足')}</span>}
           </div>
         </div>
 
         <div className="modal-body">
           {error && (
             <div className="empty">
-              <h3>模块清单加载失败</h3>
+              <h3>{t('模块清单加载失败')}</h3>
               <p>{error}</p>
             </div>
           )}
-          {!error && items.length === 0 && <div className="empty">正在读取组件清单…</div>}
+          {!error && items.length === 0 && <div className="empty">{t('正在读取组件清单…')}</div>}
 
           {items.length > 0 && (
             <>
               <div className="module-group">
-                <span>平台</span>
-                <span className="module-col">下载大小</span>
-                <span className="module-col">磁盘占用</span>
+                <span>{t('平台')}</span>
+                <span className="module-col">{t('下载大小')}</span>
+                <span className="module-col">{t('磁盘占用')}</span>
               </div>
 
               <div className={`module-row ${androidInstalled ? 'installed' : ''}`}>
@@ -179,7 +189,7 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
                     checked={parentChecked}
                     onChange={() => pendingChildren.length > 0 && toggle(pendingChildren.map((item) => item.id))}
                   />
-                  Android 导出支持
+                  {t('Android 导出支持')}
                 </label>
                 <span className="module-col">
                   {formatBytes(androidChildren.reduce((sum, item) => sum + item.sizeBytes, 0))}
@@ -221,14 +231,14 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
                   <span className="module-check static">
                     <span className="indent-mark">↳</span>
                     <span className="module-text">
-                      <span className="module-name">Android SDK 安装目录</span>
+                      <span className="module-name">{t('Android SDK 安装目录')}</span>
                       <span className="module-sub mono">{env?.componentsDir}\android-sdk</span>
                     </span>
                   </span>
                   <span className="module-col">—</span>
                   <span className="module-col">—</span>
                   <button className="btn small ghost" onClick={() => removeComponent('android')}>
-                    卸载
+                    {t('卸载')}
                   </button>
                 </div>
               )}
@@ -241,59 +251,64 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
                     checked={Boolean(template && (templateInstalled || selected.has(template.id)))}
                     onChange={() => template && toggle([template.id])}
                   />
-                  导出模板（Windows / Linux / macOS / Android / Web 全平台）
+                  {t('导出模板（Windows / Linux / macOS / Android / Web 全平台）')}
                 </label>
                 <span className="module-col">{formatBytes(template?.sizeBytes ?? 0)}</span>
                 <span className="module-col">
-                  {templateInstalled ? '已安装' : formatBytes((template?.sizeBytes ?? 0) * 1.05)}
+                  {templateInstalled ? t('已安装') : formatBytes((template?.sizeBytes ?? 0) * 1.05)}
                 </span>
               </div>
               {!template && (
                 <div className="module-note">
-                  官方清单里没有 {engine.version} 的模板包（旧版本需手动放置到 export_templates）
+                  {t('官方清单里没有 {version} 的模板包（旧版本需手动放置到 export_templates）', {
+                    version: engine.version
+                  })}
                 </div>
               )}
 
               <div className="module-row disabled">
                 <label className="module-check">
                   <input type="checkbox" disabled />
-                  iOS 导出支持
+                  {t('iOS 导出支持')}
                 </label>
                 <span className="module-col">—</span>
-                <span className="module-col">需 macOS + Xcode</span>
+                <span className="module-col">{t('需 macOS + Xcode')}</span>
               </div>
 
               <div className="module-group">
-                <span>工具链</span>
-                <span className="module-col">状态</span>
-                <span className="module-col">位置</span>
+                <span>{t('工具链依赖')}</span>
+                <span className="module-col">{t('状态')}</span>
+                <span className="module-col">{t('位置')}</span>
               </div>
 
               <div className="module-row">
                 <label className="module-check">
-                  {engine.flavor === 'mono' ? '.NET SDK（C# 编译必需）' : '.NET SDK（当前引擎不需要）'}
+                  {engine.flavor === 'mono'
+                    ? t('.NET SDK（C# 编译必需）')
+                    : t('.NET SDK（当前引擎不需要）')}
                 </label>
                 <span className="module-col">
                   <span className={`badge ${(env?.dotnet.sdkCount ?? 0) > 0 ? 'ok' : 'warn'}`}>
-                    {env?.dotnet.versions[0] ?? '缺失'}
+                    {env?.dotnet.versions[0] ?? t('缺失')}
                   </span>
                 </span>
-                <span className="module-col mono-col">系统安装</span>
+                <span className="module-col mono-col">{t('系统安装')}</span>
               </div>
 
               <div className="module-row">
                 <label className="module-check">Git</label>
                 <span className="module-col">
                   <span className={`badge ${env?.git.installed ? 'ok' : 'warn'}`}>
-                    {env?.git.version ?? '缺失'}
+                    {env?.git.version ?? t('缺失')}
                   </span>
                 </span>
-                <span className="module-col mono-col">系统安装</span>
+                <span className="module-col mono-col">{t('系统安装')}</span>
               </div>
 
               <div className="module-note" style={{ marginTop: 14 }}>
-                组件装进 Godot Hub 的统一组件库（纯 ASCII 路径），启动时以环境变量注入，不改系统环境变量；
-                Android SDK 的 license 会预写哈希文件，免得 Gradle 卡在交互式授权。
+                {t(
+                  '组件装进 Godot Hub 的统一组件库（纯 ASCII 路径），启动时以环境变量注入，不改系统环境变量；Android SDK 的 license 会预写哈希文件，免得 Gradle 卡在交互式授权。'
+                )}
               </div>
             </>
           )}
@@ -301,14 +316,16 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
 
         <div className="modal-foot">
           <span style={{ color: 'var(--muted-2)', fontSize: 11.5 }}>
-            {selectedItems.length > 0 ? `将安装 ${selectedItems.length} 个组件` : '未选择任何模块'}
+            {selectedItems.length > 0
+              ? t('将安装 {count} 个组件', { count: selectedItems.length })
+              : t('未选择任何模块')}
           </span>
           <div className="spacer" />
           <button className="btn" onClick={onClose}>
-            取消
+            {t('取消')}
           </button>
           <button className="btn primary" disabled={selectedItems.length === 0 || !enough} onClick={submit}>
-            继续
+            {t('继续')}
           </button>
         </div>
       </div>
@@ -322,18 +339,19 @@ function ModulePackageRow(props: {
   selected: Set<string>
   onToggle: (ids: string[]) => void
 }): JSX.Element {
+  const t = useT()
   const installed = props.status !== 'missing'
   const path = props.item.id.replace('android:', '')
   const [group, version] = path.split(';')
   const desc =
     group === 'cmdline-tools'
-      ? 'sdkmanager / avdmanager，安装 SDK 包并接受许可'
+      ? t('sdkmanager / avdmanager，安装 SDK 包并接受许可')
       : group === 'platform-tools'
-        ? 'adb / fastboot，设备调试、安装与日志'
+        ? t('adb / fastboot，设备调试、安装与日志')
         : group === 'build-tools'
-          ? 'aapt2 / zipalign / apksigner，打包与签名'
+          ? t('aapt2 / zipalign / apksigner，打包与签名')
           : group === 'platforms'
-            ? 'android.jar，Android 编译目标 API'
+            ? t('android.jar，Android 编译目标 API')
             : ''
 
   return (
@@ -354,13 +372,14 @@ function ModulePackageRow(props: {
       </label>
       <span className="module-col">{formatBytes(props.item.sizeBytes)}</span>
       <span className="module-col">{formatBytes(props.item.sizeBytes * 2)}</span>
-      <span className={`badge pkg-badge ${props.status === 'managed' ? 'ok' : props.status === 'system' ? 'accent' : 'warn'}`}>
-        {props.status === 'managed' ? '已安装' : props.status === 'system' ? '复用系统' : '待安装'}
+      <span
+        className={`badge pkg-badge ${props.status === 'managed' ? 'ok' : props.status === 'system' ? 'accent' : 'warn'}`}
+      >
+        {props.status === 'managed' ? t('已安装') : props.status === 'system' ? t('复用系统') : t('待安装')}
       </span>
     </div>
   )
 }
-
 
 function ModuleRow(props: {
   indent?: boolean
@@ -372,6 +391,7 @@ function ModuleRow(props: {
   onToggle: (ids: string[]) => void
   onUninstall?: () => void
 }): JSX.Element {
+  const t = useT()
   const list = props.items ?? (props.item ? [props.item] : [])
   const available = list.length > 0
   const isInstalled = Boolean(props.installed)
@@ -391,10 +411,10 @@ function ModuleRow(props: {
         {props.title}
       </label>
       <span className="module-col">{size ? formatBytes(size) : '—'}</span>
-      <span className="module-col">{isInstalled ? '已安装' : size ? formatBytes(size * 2) : '—'}</span>
+      <span className="module-col">{isInstalled ? t('已安装') : size ? formatBytes(size * 2) : '—'}</span>
       {isInstalled && props.onUninstall && (
         <button className="btn small ghost" style={{ flex: 'none' }} onClick={props.onUninstall}>
-          卸载
+          {t('卸载')}
         </button>
       )}
     </div>

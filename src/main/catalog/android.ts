@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CatalogItem } from '../../shared/types'
@@ -65,7 +66,7 @@ async function loadRepositoryXml(force = false): Promise<string> {
   }
 
   const response = await fetch(INDEX_URL, { headers: { 'User-Agent': 'GodotHub' } })
-  if (!response.ok) throw new Error(`Android SDK 索引 ${response.status}`)
+  if (!response.ok) throw new Error(t('Android SDK 索引 {status}', { status: response.status }))
   const xml = await response.text()
 
   mkdirSync(cacheDir, { recursive: true })

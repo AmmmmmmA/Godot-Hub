@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { createWriteStream, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Job } from '../../shared/types'
@@ -40,7 +41,7 @@ export async function downloadToFile(options: DownloadOptions): Promise<void> {
     return downloadToFile({ ...options, signal })
   }
   if (!response.ok && response.status !== 206) {
-    throw new Error(`下载失败：HTTP ${response.status}`)
+    throw new Error(t('下载失败：HTTP {status}', { status: response.status }))
   }
 
   let total = options.expectedTotal ?? 0
@@ -54,14 +55,14 @@ export async function downloadToFile(options: DownloadOptions): Promise<void> {
     startAt = 0
   }
 
-  if (!response.body) throw new Error('下载失败：空响应体')
+  if (!response.body) throw new Error(t('下载失败：空响应体'))
 
   const out = createWriteStream(dest, { flags: startAt > 0 ? 'a' : 'w' })
   let received = startAt
 
   try {
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      if (signal.aborted) throw new Error('已取消')
+      if (signal.aborted) throw new Error(t('已取消'))
       received += chunk.length
       if (!out.write(chunk)) {
         await new Promise<void>((resolve) => out.once('drain', () => resolve()))

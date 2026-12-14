@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GodotSettingFile } from '../../shared/types'
@@ -88,8 +89,8 @@ export function writeAndroidPaths(payload: {
   androidSdkPath?: string
   javaSdkPath?: string
 }): WriteResult[] {
-  if (!payload.androidSdkPath && !payload.javaSdkPath) throw new Error('没有可写入的路径')
-  if (payload.versions.length === 0) throw new Error('还没有登记任何引擎版本，无法确定要写哪份设置')
+  if (!payload.androidSdkPath && !payload.javaSdkPath) throw new Error(t('没有可写入的路径'))
+  if (payload.versions.length === 0) throw new Error(t('还没有登记任何引擎版本，无法确定要写哪份设置'))
 
   mkdirSync(godotConfigDir, { recursive: true })
   const results: WriteResult[] = []

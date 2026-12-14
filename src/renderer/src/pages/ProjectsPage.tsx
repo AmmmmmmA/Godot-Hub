@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import type { Engine, Project } from '../../../shared/types'
+import { useT } from '../i18n'
 import { sortByRecent } from '../lib/format'
 import { ProjectRow } from '../components/ProjectRow'
 import { IconFolder, IconGrid, IconRefresh } from '../components/icons'
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function ProjectsPage(props: Props): JSX.Element {
+  const t = useT()
   const query = props.query.trim().toLowerCase()
 
   const filtered = sortByRecent(props.projects).filter((project) => {
@@ -36,46 +38,46 @@ export function ProjectsPage(props: Props): JSX.Element {
     <>
       <div className="toolbar">
         <button className="btn primary" onClick={props.onCreateNew}>
-          新建项目
+          {t('新建项目')}
         </button>
         <button className="btn" onClick={props.onAdd}>
-          <IconFolder /> 添加项目
+          <IconFolder /> {t('添加项目')}
         </button>
-        <button
-          className="btn"
-          onClick={props.scanning ? props.onCancelScan : props.onScan}
-        >
-          <IconRefresh /> {props.scanning ? '停止扫描' : '扫描目录'}
+        <button className="btn" onClick={props.scanning ? props.onCancelScan : props.onScan}>
+          <IconRefresh /> {props.scanning ? t('停止扫描') : t('扫描目录')}
         </button>
         <button className="btn ghost" onClick={props.onRefresh}>
-          刷新状态
+          {t('刷新状态')}
         </button>
         <div className="spacer" />
         <span className="badge">
-          {props.projects.length} 个项目 · {props.projects.filter((p) => p.missing).length} 个缺失
+          {t('{count} 个项目 · {missing} 个缺失', {
+            count: props.projects.length,
+            missing: props.projects.filter((p) => p.missing).length
+          })}
         </span>
       </div>
 
       {props.projects.length === 0 ? (
         <div className="empty">
-          <h3>还没有项目</h3>
-          <p>用已登记的引擎新建一个，或添加已有的 project.godot。</p>
+          <h3>{t('还没有项目')}</h3>
+          <p>{t('用已登记的引擎新建一个，或添加已有的 project.godot。')}</p>
           <div className="toolbar" style={{ justifyContent: 'center' }}>
             <button className="btn primary" onClick={props.onCreateNew}>
-              新建项目
+              {t('新建项目')}
             </button>
             <button className="btn" onClick={props.onAdd}>
-              <IconFolder /> 添加项目文件
+              <IconFolder /> {t('添加项目文件')}
             </button>
             <button className="btn" onClick={props.scanning ? props.onCancelScan : props.onScan}>
-              <IconGrid /> {props.scanning ? '停止扫描' : '扫描项目根目录'}
+              <IconGrid /> {props.scanning ? t('停止扫描') : t('扫描项目根目录')}
             </button>
           </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="empty">
-          <h3>没有匹配「{props.query}」的项目</h3>
-          <p>试试项目名、路径、版本号或标签。</p>
+          <h3>{t('没有匹配「{query}」的项目', { query: props.query })}</h3>
+          <p>{t('试试项目名、路径、版本号或标签。')}</p>
         </div>
       ) : (
         <div className="panel">

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { CatalogItem } from '../../shared/types'
 import { fetchJdkCatalog } from './adoptium'
 import { fetchAndroidCatalog } from './android'
@@ -17,6 +18,6 @@ export async function fetchAllCatalog(force = false): Promise<CatalogItem[]> {
   for (const result of results) {
     if (result.status === 'fulfilled') items.push(...result.value)
   }
-  if (items.length === 0) throw new Error('所有组件源均不可用（检查网络或代理）')
+  if (items.length === 0) throw new Error(t('所有组件源均不可用（检查网络或代理）'))
   return items
 }

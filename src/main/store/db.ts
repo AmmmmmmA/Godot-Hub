@@ -1,6 +1,7 @@
 import { appDataDir } from '../paths'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DEFAULT_LOCALE } from '../../shared/i18n'
 import type { Engine, Project, Settings } from '../../shared/types'
 
 interface StoreData {
@@ -15,6 +16,7 @@ const defaultSettings: Settings = {
   extraEngineRoots: [],
   scanDepth: 4,
   theme: 'dark',
+  language: DEFAULT_LOCALE,
   confirmVersionMismatch: true,
   closeToTray: true,
   componentsRoot: ''
@@ -31,6 +33,8 @@ export class Db {
   private file: string
   private data: StoreData = emptyData()
   private saveTimer: NodeJS.Timeout | null = null
+  /** 配置文件里没写过 language：首次启动，界面语言交给系统语言决定 */
+  firstRun = true
 
   constructor() {
     mkdirSync(appDataDir, { recursive: true })
@@ -42,6 +46,7 @@ export class Db {
     try {
       if (!existsSync(this.file)) return
       const raw = JSON.parse(readFileSync(this.file, 'utf-8')) as Partial<StoreData>
+      this.firstRun = raw.settings?.language === undefined
       this.data = {
         schemaVersion: 1,
         engines: Array.isArray(raw.engines) ? raw.engines : [],

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { CreateProjectInput, Engine, Project, ProjectTemplate } from '../../shared/types'
@@ -34,7 +35,7 @@ function projectFile(input: {
   const features = [minorOf(input.engineVersion), input.renderer]
   const lines = [
     '; Engine configuration file.',
-    '; 由 Godot Hub 创建，之后请用编辑器修改。',
+    t('; 由 Godot Hub 创建，之后请用编辑器修改。'),
     '',
     `config_version=${major3 ? 4 : 5}`,
     '',
@@ -91,18 +92,18 @@ function sceneFile(template: ProjectTemplate, engineVersion?: string): string {
 /** 在 parentDir/name 下生成一个最小可打开的 Godot 项目，并返回扫描结果 */
 export function createProject(input: CreateProjectInput, engines: Engine[]): Project {
   const name = input.name.trim()
-  if (!name) throw new Error('请填写项目名称')
-  if (NAME_ILLEGAL.test(name)) throw new Error('项目名称不能包含 < > : " / \\ | ? * 等字符')
-  if (!isAbsolute(input.parentDir)) throw new Error('项目位置必须是绝对路径')
+  if (!name) throw new Error(t('请填写项目名称'))
+  if (NAME_ILLEGAL.test(name)) throw new Error(t('项目名称不能包含 < > : " / \\ | ? * 等字符'))
+  if (!isAbsolute(input.parentDir)) throw new Error(t('项目位置必须是绝对路径'))
 
   const engine = engines.find((item) => item.id === input.engineId)
-  if (!engine) throw new Error('请选择用来创建的引擎版本')
-  if (input.dotnet && engine.flavor !== 'mono') throw new Error('该引擎不是 .NET 版，无法创建 C# 项目')
+  if (!engine) throw new Error(t('请选择用来创建的引擎版本'))
+  if (input.dotnet && engine.flavor !== 'mono') throw new Error(t('该引擎不是 .NET 版，无法创建 C# 项目'))
 
   const parent = resolve(input.parentDir)
   const target = join(parent, name)
   if (existsSync(target)) {
-    if (readdirSync(target).length > 0) throw new Error(`目录已存在且不为空：${target}`)
+    if (readdirSync(target).length > 0) throw new Error(t('目录已存在且不为空：{path}', { path: target }))
   } else {
     mkdirSync(target, { recursive: true })
   }
@@ -126,6 +127,6 @@ export function createProject(input: CreateProjectInput, engines: Engine[]): Pro
   }
 
   const project = readProjectAt(target, engines)
-  if (!project) throw new Error('项目创建后无法读取 project.godot')
+  if (!project) throw new Error(t('项目创建后无法读取 project.godot'))
   return { ...project, engineId: engine.id }
 }

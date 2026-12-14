@@ -1,11 +1,27 @@
-export function relativeTime(ts?: number): string {
-  if (!ts) return '从未打开'
+import type { Locale, T } from '../../../shared/i18n'
+
+const dateOf = (ts: number, locale: Locale): string =>
+  new Date(ts).toLocaleDateString(locale === 'en-US' ? 'en-US' : 'zh-CN')
+
+/** 距今多久，不带「前」：已运行 3 分钟 用这个 */
+export function sinceText(ts: number | undefined, t: T, locale: Locale): string {
+  if (!ts) return t('从未打开')
   const diff = Date.now() - ts
-  if (diff < 60_000) return '刚刚'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
-  if (diff < 30 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`
-  return new Date(ts).toLocaleDateString('zh-CN')
+  if (diff < 60_000) return t('刚刚')
+  if (diff < 3_600_000) return t('{count} 分钟', { count: Math.floor(diff / 60_000) })
+  if (diff < 86_400_000) return t('{count} 小时', { count: Math.floor(diff / 3_600_000) })
+  if (diff < 30 * 86_400_000) return t('{count} 天', { count: Math.floor(diff / 86_400_000) })
+  return dateOf(ts, locale)
+}
+
+export function relativeTime(ts: number | undefined, t: T, locale: Locale): string {
+  if (!ts) return t('从未打开')
+  const diff = Date.now() - ts
+  if (diff < 60_000) return t('刚刚')
+  if (diff < 3_600_000) return t('{count} 分钟前', { count: Math.floor(diff / 60_000) })
+  if (diff < 86_400_000) return t('{count} 小时前', { count: Math.floor(diff / 3_600_000) })
+  if (diff < 30 * 86_400_000) return t('{count} 天前', { count: Math.floor(diff / 86_400_000) })
+  return dateOf(ts, locale)
 }
 
 export function percent(received: number, total: number): number {

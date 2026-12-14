@@ -28,6 +28,7 @@ Godot 官方没有 hub。引擎最后都散在 `Downloads`、`D:\Godot`、`Progr
 | **环境体检** | .NET SDK、JDK、Android SDK（只认一个生效根，其它根标为「Godot 不会用」）、导出模板、Gradle wrapper 缓存、Git、磁盘空间；结果缓存 30 秒，切页签不会反复扫盘 |
 | **新建项目** | 选引擎版本 + 模板（空白 / 2D / 3D）+ 渲染方式（Forward+ / Mobile / Compatibility，3.x 为 GLES3 / GLES2）+ 是否 C#；生成 `project.godot`、`.gitignore`、可选 `scenes/main.tscn`，自动入库并打开详情 |
 | **桌面集成** | 托盘（含最近项目）、单实例、关窗留在托盘、深色主题 |
+| **界面语言** | 简体中文 / English，设置页切换后整页立即生效（含弹窗、错误提示与主进程文案）；首次启动按系统语言自动选择 |
 
 ### 截图
 

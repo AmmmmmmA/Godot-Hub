@@ -28,6 +28,7 @@ Godot has no official hub. Engines end up scattered across `Downloads`, `D:\Godo
 | **Environment check** | .NET SDK, JDK, Android SDK (single active root, other roots listed as unused), export templates, Gradle wrapper caches, Git, disk space — cached for 30 s so switching tabs does not re-scan the disk |
 | **New project** | Pick engine version + template (empty / 2D / 3D) + renderer (Forward+ / Mobile / Compatibility, GLES3 / GLES2 on 3.x) + C#; generates `project.godot`, `.gitignore`, optional `main.tscn`, registers it and opens its drawer |
 | **Desktop integration** | Tray with recent projects, single instance, close-to-tray, dark theme |
+| **Interface language** | Simplified Chinese and English; switching in Settings applies instantly to every page, dialog and error message (the main process follows too), and the first launch follows the system locale |
 
 ### Screenshots
 

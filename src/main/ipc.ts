@@ -11,6 +11,7 @@ import { fetchAllCatalog } from './catalog'
 import { fetchAndroidAllPackages } from './catalog/android'
 import { componentsDir, downloadsDir, enginesDir, setComponentsRoot } from './paths'
 import { checkEnv } from './env/check'
+import { setMainLocale, t } from './i18n'
 import { listGodotSettings, writeAndroidPaths } from './env/godotSettings'
 import { locateEngines, registerEngineAt } from './engines/locator'
 import { runCapture } from './engines/probe'
@@ -67,9 +68,9 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle(IPC.engineAdd, async () => {
     const result = await dialog.showOpenDialog({
-      title: '选择 Godot 可执行文件',
+      title: t('选择 Godot 可执行文件'),
       properties: ['openFile'],
-      filters: [{ name: 'Godot 可执行文件', extensions: ['exe'] }]
+      filters: [{ name: t('Godot 可执行文件'), extensions: ['exe'] }]
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const engine = await registerEngineAt(result.filePaths[0])
@@ -85,18 +86,18 @@ export function registerIpc(ctx: IpcContext): void {
       const engine = db.engines.find((e) => e.id === payload.id)
       if (!engine) return false
       if (launcher.list().some((session) => session.engineId === engine.id && session.running)) {
-        throw new Error('该引擎正在被运行中的项目使用，请先关闭')
+        throw new Error(t('该引擎正在被运行中的项目使用，请先关闭'))
       }
 
       if (payload.mode === 'delete') {
         const installRoot = resolve(engine.exePath, '..')
         if (!isInsideDir(installRoot, enginesDir)) {
-          throw new Error('该引擎不在 Godot Hub 安装库内，只能从列表移除')
+          throw new Error(t('该引擎不在 Godot Hub 安装库内，只能从列表移除'))
         }
         try {
           await shell.trashItem(installRoot)
         } catch (error) {
-          throw new Error(`删除引擎目录失败：${(error as Error).message}`)
+          throw new Error(t('删除引擎目录失败：{error}', { error: (error as Error).message }))
         }
       }
 
@@ -130,10 +131,10 @@ export function registerIpc(ctx: IpcContext): void {
     try {
       if (statSync(target).isFile()) target = join(target, '..')
     } catch {
-      throw new Error('路径不存在')
+      throw new Error(t('路径不存在'))
     }
     const project = readProjectAt(target, db.engines)
-    if (!project) throw new Error('该目录不是 Godot 项目（缺少 project.godot）')
+    if (!project) throw new Error(t('该目录不是 Godot 项目（缺少 project.godot）'))
 
     const existing = db.projects.find((p) => p.id === project.id)
     if (existing) {
@@ -159,7 +160,7 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle(IPC.projectScan, async (_e, root?: string) => {
     const roots = root ? [root] : db.settings.projectRoots
-    if (roots.length === 0) throw new Error('请先在设置里添加项目根目录')
+    if (roots.length === 0) throw new Error(t('请先在设置里添加项目根目录'))
 
     // 同一时间只保留一个扫描；重新扫描会自动中止上一次
     scanController?.abort()
@@ -224,7 +225,7 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle(IPC.projectRemove, (_e, id: string) => {
     const project = db.projects.find((p) => p.id === id)
     if (!project) return false
-    if (launcher.isProjectRunning(id)) throw new Error('项目正在运行，请先关闭编辑器或终止进程')
+    if (launcher.isProjectRunning(id)) throw new Error(t('项目正在运行，请先关闭编辑器或终止进程'))
     // 只取消登记：磁盘上的项目文件保持不动
     db.removeProject(id)
     notifyChange()
@@ -233,13 +234,13 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle(IPC.projectDelete, async (_e, id: string) => {
     const project = db.projects.find((p) => p.id === id)
-    if (!project) throw new Error('项目已不在列表中')
-    if (launcher.isProjectRunning(id)) throw new Error('项目正在运行，请先关闭编辑器或终止进程')
+    if (!project) throw new Error(t('项目已不在列表中'))
+    if (launcher.isProjectRunning(id)) throw new Error(t('项目正在运行，请先关闭编辑器或终止进程'))
 
     const target = resolve(project.path)
     const parsed = parse(target)
     // 安全检查：必须是绝对路径、不是磁盘根、且目录顶层的 project.godot 还在
-    if (!isAbsolute(project.path) || parsed.root === target) throw new Error('拒绝删除磁盘根目录')
+    if (!isAbsolute(project.path) || parsed.root === target) throw new Error(t('拒绝删除磁盘根目录'))
     if (!existsSync(join(target, 'project.godot'))) {
       // 目录已经丢了，等于删无可删，直接把登记清掉
       db.removeProject(id)
@@ -251,7 +252,7 @@ export function registerIpc(ctx: IpcContext): void {
       // 走回收站：误删可以还原，不做不可逆的 rm -rf
       await shell.trashItem(target)
     } catch (error) {
-      throw new Error(`删除失败（文件可能被编辑器占用）：${(error as Error).message}`)
+      throw new Error(t('删除失败（文件可能被编辑器占用）：{error}', { error: (error as Error).message }))
     }
     db.removeProject(id)
     notifyChange()
@@ -294,7 +295,7 @@ export function registerIpc(ctx: IpcContext): void {
   })
 
   ipcMain.handle(IPC.installStart, (_e, item: CatalogItem) => {
-    if (!item.url.startsWith('https://')) throw new Error('非法的下载地址')
+    if (!item.url.startsWith('https://')) throw new Error(t('非法的下载地址'))
     return installer.start(item)
   })
 
@@ -325,9 +326,9 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle(IPC.componentRemove, (_e, payload: { kind: string; version?: string }) => {
     const { kind, version = '' } = payload
-    if (!['jdk', 'gradle', 'android'].includes(kind)) throw new Error('未知组件类型')
-    if (kind !== 'android' && !version) throw new Error('缺少组件版本')
-    if (/[\\/]/.test(version)) throw new Error('非法的版本号')
+    if (!['jdk', 'gradle', 'android'].includes(kind)) throw new Error(t('未知组件类型'))
+    if (kind !== 'android' && !version) throw new Error(t('缺少组件版本'))
+    if (/[\\/]/.test(version)) throw new Error(t('非法的版本号'))
     const target = kind === 'android' ? join(componentsDir, 'android-sdk') : join(componentsDir, kind, version)
     if (!existsSync(target)) return false
     rmSync(target, { recursive: true, force: true })
@@ -347,8 +348,8 @@ export function registerIpc(ctx: IpcContext): void {
     IPC.launchStart,
     (_e, payload: { projectId: string; engineId?: string; mode: LaunchMode }) => {
       const project = db.projects.find((p) => p.id === payload.projectId)
-      if (!project) throw new Error('项目不存在')
-      if (!existsSync(join(project.path, 'project.godot'))) throw new Error('项目目录已丢失')
+      if (!project) throw new Error(t('项目不存在'))
+      if (!existsSync(join(project.path, 'project.godot'))) throw new Error(t('项目目录已丢失'))
 
       // 手动指定优先；自动匹配的项目每次启动都按 project.godot 重新选，
       // 免得项目升级版本后还拿旧引擎打开
@@ -361,8 +362,8 @@ export function registerIpc(ctx: IpcContext): void {
       if (!engine) engine = pickEngineForProject(db.engines, project.detected)
       if (!engine && project.engineId) engine = db.engines.find((item) => item.id === project.engineId)
 
-      if (!engine) throw new Error('没有可用引擎，请先在「引擎」页安装或添加')
-      if (!existsSync(engine.exePath)) throw new Error('引擎文件缺失，请重新安装')
+      if (!engine) throw new Error(t('没有可用引擎，请先在「引擎」页安装或添加'))
+      if (!existsSync(engine.exePath)) throw new Error(t('引擎文件缺失，请重新安装'))
 
       // 项目自带的启动参数每次追加在最后，编辑器 / 调试 / 运行三种模式都生效
       const extraArgs = splitArgs(project.args ?? '')
@@ -419,6 +420,8 @@ export function registerIpc(ctx: IpcContext): void {
       next = { ...patch, componentsRoot: applied }
     }
     const settings = db.updateSettings(next)
+    // 语言切了要让主进程自己的提示、托盘菜单也换过来；refreshTray 由 notifyChange 兜底调用
+    if ('language' in patch) setMainLocale(settings.language)
     notifyChange()
     return settings
   })
@@ -438,7 +441,7 @@ export function registerIpc(ctx: IpcContext): void {
           try {
             await fsp.cp(src, dst, { recursive: true, force: true })
           } catch (error) {
-            throw new Error(`迁移 ${entry} 失败：${(error as Error).message}`)
+            throw new Error(t('迁移 {name} 失败：{error}', { name: entry, error: (error as Error).message }))
           }
           movedBytes += dirSize(dst)
         }
@@ -454,7 +457,7 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle(IPC.pickFolder, async () => {
     const result = await dialog.showOpenDialog({
-      title: '选择文件夹',
+      title: t('选择文件夹'),
       properties: ['openDirectory']
     })
     return result.canceled ? null : result.filePaths[0]
@@ -462,9 +465,9 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle(IPC.pickFile, async () => {
     const result = await dialog.showOpenDialog({
-      title: '选择 project.godot',
+      title: t('选择 project.godot'),
       properties: ['openFile'],
-      filters: [{ name: 'Godot 项目文件', extensions: ['godot'] }]
+      filters: [{ name: t('Godot 项目文件'), extensions: ['godot'] }]
     })
     return result.canceled ? null : result.filePaths[0]
   })
@@ -478,8 +481,8 @@ export function registerIpc(ctx: IpcContext): void {
 /** 校验组件库位置：绝对路径 + 可创建 + 可写探针，返回规范化路径 */
 function normalizeComponentsRoot(root: string): string {
   const target = (root ?? '').trim()
-  if (!target) throw new Error('请选择组件库位置')
-  if (!isAbsolute(target)) throw new Error('组件库位置必须是绝对路径')
+  if (!target) throw new Error(t('请选择组件库位置'))
+  if (!isAbsolute(target)) throw new Error(t('组件库位置必须是绝对路径'))
   const resolved = resolve(target)
   try {
     mkdirSync(resolved, { recursive: true })
@@ -487,7 +490,7 @@ function normalizeComponentsRoot(root: string): string {
     writeFileSync(probe, 'ok', 'utf-8')
     rmSync(probe, { force: true })
   } catch (error) {
-    throw new Error(`该位置不可写：${(error as Error).message}`)
+    throw new Error(t('该位置不可写：{error}', { error: (error as Error).message }))
   }
   return resolved
 }

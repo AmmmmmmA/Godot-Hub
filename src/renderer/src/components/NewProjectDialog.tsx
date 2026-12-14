@@ -1,5 +1,6 @@
 import type { CreateProjectInput, Engine, ProjectTemplate } from '../../../shared/types'
 import { useState } from 'react'
+import { useT } from '../i18n'
 
 interface Props {
   engines: Engine[]
@@ -18,18 +19,11 @@ const templates: { id: ProjectTemplate; title: string; sub: string }[] = [
 const NAME_ILLEGAL = /[<>:"/\\|?*\u0000-\u001f]/
 
 function rendererOptions(version: string | undefined): string[] {
-  return version?.startsWith('3.')
-    ? ['GLES3', 'GLES2']
-    : ['Forward Plus', 'Mobile', 'Compatibility']
+  return version?.startsWith('3.') ? ['GLES3', 'GLES2'] : ['Forward Plus', 'Mobile', 'Compatibility']
 }
 
-export function NewProjectDialog({
-  engines,
-  defaultDir,
-  onClose,
-  onCreate,
-  onPickFolder
-}: Props): JSX.Element {
+export function NewProjectDialog({ engines, defaultDir, onClose, onCreate, onPickFolder }: Props): JSX.Element {
+  const t = useT()
   const usable = engines.filter((engine) => !engine.isMissing)
   const initial = usable.find((engine) => engine.isDefault) ?? usable[0]
 
@@ -46,7 +40,7 @@ export function NewProjectDialog({
   const options = rendererOptions(engine?.version)
   const trimmed = name.trim()
   const nameBad = !trimmed || NAME_ILLEGAL.test(trimmed)
-  const targetPreview = `${parentDir.replace(/\//g, '\\')}\\${trimmed || '项目名称'}`
+  const targetPreview = `${parentDir.replace(/\//g, '\\')}\\${trimmed || t('项目名称')}`
 
   const pickEngine = (next: Engine): void => {
     setEngineId(next.id)
@@ -84,13 +78,11 @@ export function NewProjectDialog({
       <div className="modal-card" onClick={(event) => event.stopPropagation()}>
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2 className="modal-title">
-              新建项目
-            </h2>
-            <span className="badge">引擎决定 config/features 与 C# 支持</span>
+            <h2 className="modal-title">{t('新建项目')}</h2>
+            <span className="badge">{t('引擎决定 config/features 与 C# 支持')}</span>
             <div className="spacer" />
             <button className="btn small ghost" onClick={onClose}>
-              关闭
+              {t('关闭')}
             </button>
           </div>
         </div>
@@ -98,31 +90,31 @@ export function NewProjectDialog({
         <div className="modal-body">
           <div className="newproj-grid">
             <div className="field">
-              <label>项目名称</label>
+              <label>{t('项目名称')}</label>
               <input
                 className="text-input"
                 value={name}
                 autoFocus
                 onChange={(event) => setName(event.target.value)}
-                placeholder="例如 MyGame"
+                placeholder={t('例如 MyGame')}
               />
             </div>
             <div className="field">
-              <label>项目位置</label>
+              <label>{t('项目位置')}</label>
               <div className="input-row">
                 <input className="text-input" value={parentDir} readOnly />
                 <button className="btn small" onClick={() => void pickDir()}>
-                  浏览…
+                  {t('浏览…')}
                 </button>
               </div>
             </div>
           </div>
 
           <div className="field">
-            <label>引擎版本</label>
+            <label>{t('引擎版本')}</label>
             {usable.length === 0 ? (
               <div className="empty" style={{ padding: '18px 0' }}>
-                <p>还没有可用引擎，请先在「引擎」页安装或添加一个。</p>
+                <p>{t('还没有可用引擎，请先在「引擎」页安装或添加一个。')}</p>
               </div>
             ) : (
               <div className="engine-choice-list">
@@ -134,9 +126,9 @@ export function NewProjectDialog({
                   >
                     <div className="engine-choice-main">
                       <span className="engine-choice-version">{item.version}</span>
-                      <span className="badge">{item.flavor === 'mono' ? '.NET' : '标准'}</span>
+                      <span className="badge">{item.flavor === 'mono' ? '.NET' : t('标准版')}</span>
                       {item.channel !== 'stable' && <span className="badge">{item.channel}</span>}
-                      {item.isDefault && <span className="badge ok">默认</span>}
+                      {item.isDefault && <span className="badge ok">{t('默认')}</span>}
                     </div>
                     <div className="row-sub">{item.exePath}</div>
                   </button>
@@ -146,7 +138,7 @@ export function NewProjectDialog({
           </div>
 
           <div className="field">
-            <label>项目模板</label>
+            <label>{t('项目模板')}</label>
             <div className="tpl-grid">
               {templates.map((item) => (
                 <button
@@ -154,8 +146,8 @@ export function NewProjectDialog({
                   className={`tpl-card ${template === item.id ? 'active' : ''}`}
                   onClick={() => setTemplate(item.id)}
                 >
-                  <div className="tpl-title">{item.title}</div>
-                  <div className="tpl-sub">{item.sub}</div>
+                  <div className="tpl-title">{t(item.title)}</div>
+                  <div className="tpl-sub">{t(item.sub)}</div>
                 </button>
               ))}
             </div>
@@ -163,7 +155,7 @@ export function NewProjectDialog({
 
           <div className="newproj-grid">
             <div className="field">
-              <label>渲染方式</label>
+              <label>{t('渲染方式')}</label>
               <div className="chips">
                 {options.map((option) => (
                   <button
@@ -177,7 +169,7 @@ export function NewProjectDialog({
               </div>
             </div>
             <div className="field">
-              <label>脚本</label>
+              <label>{t('脚本')}</label>
               <label className="toggle">
                 <input
                   type="checkbox"
@@ -185,33 +177,31 @@ export function NewProjectDialog({
                   disabled={engine?.flavor !== 'mono'}
                   onChange={(event) => setDotnet(event.target.checked)}
                 />
-                {engine?.flavor === 'mono' ? 'C#（写入 [dotnet] 段）' : '需要 .NET 版引擎'}
+                {engine?.flavor === 'mono' ? t('C#（写入 [dotnet] 段）') : t('需要 .NET 版引擎')}
               </label>
             </div>
           </div>
 
           <div className="newproj-path">
-            <span>创建到</span>
+            <span>{t('创建到')}</span>
             <span className="mono-value">{targetPreview}</span>
           </div>
-          {nameBad && trimmed !== '' && <div className="newproj-error">项目名称不能包含 &lt; &gt; : &quot; / \\ | ? *</div>}
+          {nameBad && trimmed !== '' && (
+            <div className="newproj-error">{t('项目名称不能包含 < > : " / \\ | ? *')}</div>
+          )}
           {error && <div className="newproj-error">{error}</div>}
         </div>
 
         <div className="modal-foot">
           <span className="row-sub">
-            {template === 'empty' ? '不生成场景文件' : '会生成 scenes/main.tscn 并设为主场景'}
+            {template === 'empty' ? t('不生成场景文件') : t('会生成 scenes/main.tscn 并设为主场景')}
           </span>
           <div className="spacer" />
           <button className="btn ghost" onClick={onClose}>
-            取消
+            {t('取消')}
           </button>
-          <button
-            className="btn primary"
-            disabled={busy || nameBad || !engine}
-            onClick={() => void submit()}
-          >
-            {busy ? '创建中…' : '创建项目'}
+          <button className="btn primary" disabled={busy || nameBad || !engine} onClick={() => void submit()}>
+            {busy ? t('创建中…') : t('创建项目')}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -26,7 +27,7 @@ export class Installer {
       if (item.kind === 'engine') await this.runEngine(item, job)
       else if (item.kind === 'templates') await this.runTemplates(item, job)
       else if (component) await this.runComponent(item, job)
-      else this.jobs.patch(job.id, { state: 'failed', error: `暂不支持的组件类型：${item.kind}` })
+      else this.jobs.patch(job.id, { state: 'failed', error: t('暂不支持的组件类型：{kind}', { kind: item.kind }) })
     }
 
     this.jobs.enqueue(job.id, task)
@@ -36,7 +37,7 @@ export class Installer {
   private async runComponent(item: CatalogItem, job: Job): Promise<void> {
     try {
       const zip = await this.download(item, job)
-      this.jobs.patch(job.id, { state: 'installing', message: '解压并落盘' })
+      this.jobs.patch(job.id, { state: 'installing', message: t('解压并落盘') })
 
       if (item.kind === 'jdk') await installJdk(zip, item.version, job.id)
       else if (item.kind === 'gradle') await installGradle(zip, item.version, job.id)
@@ -45,7 +46,7 @@ export class Installer {
       rmSync(zip, { force: true })
       this.jobs.patch(job.id, {
         state: 'done',
-        message: `${item.label} 已安装`,
+        message: t('{label} 已安装', { label: item.label }),
         receivedBytes: job.totalBytes,
         totalBytes: job.totalBytes
       })
@@ -61,13 +62,13 @@ export class Installer {
 
   private async download(item: CatalogItem, job: Job): Promise<string> {
     const controller = this.jobs.controller(job.id)
-    if (!controller) throw new Error('任务已失效')
+    if (!controller) throw new Error(t('任务已失效'))
     const dest = join(downloadsDir, `${job.id}-${basename(new URL(item.url).pathname)}`)
 
     let lastAt = Date.now()
     let lastBytes = 0
 
-    this.jobs.patch(job.id, { state: 'downloading', totalBytes: item.sizeBytes, message: '下载中' })
+    this.jobs.patch(job.id, { state: 'downloading', totalBytes: item.sizeBytes, message: t('下载中') })
     await downloadToFile({
       url: item.url,
       dest,
@@ -88,7 +89,7 @@ export class Installer {
       }
     })
 
-    this.jobs.patch(job.id, { state: 'verifying', message: '校验 SHA-256' })
+    this.jobs.patch(job.id, { state: 'verifying', message: t('校验 SHA-256') })
     // 只信清单里带的校验值：归档兜底的下载地址是官方跳转服务，
     // 追加 “.sha256” 会被忽略并返回整包，不能用来取校验文件。
     const expected = item.checksum?.algo === 'sha256' ? item.checksum.value.trim().toLowerCase() : undefined
@@ -97,11 +98,11 @@ export class Installer {
       if (actual !== expected) {
         // 残包必须删掉：否则「重试」时 downloadToFile 见本地字节数已够会直接复用坏包，永远校验失败
         rmSync(dest, { force: true })
-        throw new Error('SHA-256 校验失败，损坏的残包已删除，请重试')
+        throw new Error(t('SHA-256 校验失败，损坏的残包已删除，请重试'))
       }
-      this.jobs.patch(job.id, { message: 'SHA-256 校验通过' })
+      this.jobs.patch(job.id, { message: t('SHA-256 校验通过') })
     } else {
-      this.jobs.patch(job.id, { message: '清单无校验值，跳过校验' })
+      this.jobs.patch(job.id, { message: t('清单无校验值，跳过校验') })
     }
 
     return dest
@@ -110,7 +111,7 @@ export class Installer {
   private async runEngine(item: CatalogItem, job: Job): Promise<void> {
     try {
       const zip = await this.download(item, job)
-      this.jobs.patch(job.id, { state: 'installing', message: '解压中' })
+      this.jobs.patch(job.id, { state: 'installing', message: t('解压中') })
 
       mkdirSync(enginesDir, { recursive: true })
       const tmp = join(enginesDir, `.tmp-${job.id.slice(0, 8)}`)
@@ -118,11 +119,11 @@ export class Installer {
       let entries = 0
       await extractZip(zip, tmp, () => {
         entries++
-        if (entries % 200 === 0) this.jobs.patch(job.id, { message: `解压中 ${entries} 个文件` })
+        if (entries % 200 === 0) this.jobs.patch(job.id, { message: t('解压中 {count} 个文件', { count: entries }) })
       })
 
       const exe = findGodotExe(tmp)
-      if (!exe) throw new Error('压缩包里没有找到 Godot 可执行文件')
+      if (!exe) throw new Error(t('压缩包里没有找到 Godot 可执行文件'))
 
       const parsed = parseEngineFileName(basename(exe))
       const slug = parsed
@@ -140,7 +141,7 @@ export class Installer {
       renameSync(tmp, finalDir)
 
       const finalExe = findGodotExe(finalDir)
-      if (!finalExe) throw new Error('安装后未找到可执行文件')
+      if (!finalExe) throw new Error(t('安装后未找到可执行文件'))
 
       const engine = await buildEngine(finalExe, 'downloaded')
       engine.isDefault = this.db.engines.length === 0
@@ -150,7 +151,7 @@ export class Installer {
 
       this.jobs.patch(job.id, {
         state: 'done',
-        message: `已安装 ${engine.version} ${engine.flavor}`,
+        message: t('已安装 {version} {flavor}', { version: engine.version, flavor: engine.flavor }),
         receivedBytes: job.totalBytes,
         totalBytes: job.totalBytes
       })
@@ -167,7 +168,7 @@ export class Installer {
   private async runTemplates(item: CatalogItem, job: Job): Promise<void> {
     try {
       const zip = await this.download(item, job)
-      this.jobs.patch(job.id, { state: 'installing', message: '解压导出模板' })
+      this.jobs.patch(job.id, { state: 'installing', message: t('解压导出模板') })
 
       const tmp = join(downloadsDir, `tpz-${job.id.slice(0, 8)}`)
       rmSync(tmp, { recursive: true, force: true })
@@ -175,7 +176,7 @@ export class Installer {
 
       const templatesRoot = join(tmp, 'templates')
       const versionFile = join(templatesRoot, 'version.txt')
-      if (!existsSync(versionFile)) throw new Error('模板包结构异常：缺少 templates/version.txt')
+      if (!existsSync(versionFile)) throw new Error(t('模板包结构异常：缺少 templates/version.txt'))
       const version = readFileSync(versionFile, 'utf-8').trim()
 
       const finalDir = join(exportTemplatesDir, version)
@@ -185,7 +186,7 @@ export class Installer {
       rmSync(tmp, { recursive: true, force: true })
       rmSync(zip, { force: true })
 
-      this.jobs.patch(job.id, { state: 'done', message: `导出模板已安装：${version}` })
+      this.jobs.patch(job.id, { state: 'done', message: t('导出模板已安装：{version}', { version }) })
       this.notifyChange()
     } catch (error) {
       if (this.jobs.isPaused(job.id)) return

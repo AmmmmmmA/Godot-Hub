@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
 import { useState } from 'react'
 import type { Engine, GitInfo, LaunchMode, Project, Session } from '../../../shared/types'
-import { relativeTime } from '../lib/format'
+import { useLocale, useT } from '../i18n'
+import { relativeTime, sinceText } from '../lib/format'
 import { IconEdit, IconFolder, IconPlay, IconTerminal, IconX } from './icons'
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
 }
 
 export function ProjectDrawer(props: Props): JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const { project, engines, git, gitLoading, running } = props
   const [tagInput, setTagInput] = useState(project.tags.join(', '))
 
@@ -37,20 +40,20 @@ export function ProjectDrawer(props: Props): JSX.Element {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="drawer-title">{project.name}</span>
               {project.detected.dotnet && <span className="badge mono">C#</span>}
-              {project.missing && <span className="badge danger">目录缺失</span>}
+              {project.missing && <span className="badge danger">{t('目录缺失')}</span>}
             </div>
             <div className="mono-value" style={{ marginTop: 6 }}>
               {project.path}
             </div>
           </div>
-          <button className="btn small ghost" onClick={props.onClose} aria-label="关闭">
+          <button className="btn small ghost" onClick={props.onClose} aria-label={t('关闭')}>
             <IconX />
           </button>
         </div>
 
         <div className="drawer-body">
           <div className="field">
-            <label>引擎绑定</label>
+            <label>{t('引擎绑定')}</label>
             <select
               className="select-input"
               value={project.engineId ?? ''}
@@ -63,7 +66,7 @@ export function ProjectDrawer(props: Props): JSX.Element {
                 )
               }}
             >
-              <option value="">自动匹配</option>
+              <option value="">{t('自动匹配')}</option>
               {engines.map((engine) => (
                 <option key={engine.id} value={engine.id}>
                   {engine.version} · {engine.flavor} · {engine.channel}
@@ -72,46 +75,54 @@ export function ProjectDrawer(props: Props): JSX.Element {
             </select>
             <div className="row-sub" style={{ marginTop: 6, whiteSpace: 'normal' }}>
               {project.engineLocked
-                ? '手动指定：项目声明的版本变了也不会自动换引擎'
-                : '自动匹配：按 project.godot 的版本与渲染器选择，扫描/刷新后重新计算'}
+                ? t('手动指定：项目声明的版本变了也不会自动换引擎')
+                : t('自动匹配：按 project.godot 的版本与渲染器选择，扫描/刷新后重新计算')}
             </div>
             {mismatch && (
               <div style={{ marginTop: 6 }}>
                 <span className="badge warn">
-                  绑定版本与项目声明的 {project.detected.version} 不一致，打开时会触发资源重新导入
+                  {t('绑定版本与项目声明的 {version} 不一致，打开时会触发资源重新导入', {
+                    version: project.detected.version ?? ''
+                  })}
                 </span>
               </div>
             )}
           </div>
 
           <div className="field">
-            <label>项目声明</label>
+            <label>{t('项目声明')}</label>
             <div className="value">
-              {project.detected.version ?? '未知'} · {project.detected.renderer ?? '渲染器未知'} ·{' '}
-              {project.detected.dotnet ? '需要 .NET (mono)' : '标准版'}
+              {project.detected.version ?? t('未知')} · {project.detected.renderer ?? t('渲染器未知')} ·{' '}
+              {project.detected.dotnet ? t('需要 .NET (mono)') : t('标准版')}
             </div>
           </div>
 
           <div className="field">
-            <label>版本控制</label>
+            <label>{t('版本控制')}</label>
             {gitLoading ? (
-              <div className="value">读取中…</div>
+              <div className="value">{t('读取中…')}</div>
             ) : git ? (
               <div className="value">
-                {git.branch} {git.dirty && <span className="badge warn">有改动</span>}
-                {git.remote && <div className="mono-value" style={{ marginTop: 4 }}>{git.remote}</div>}
+                {git.branch} {git.dirty && <span className="badge warn">{t('有改动')}</span>}
+                {git.remote && (
+                  <div className="mono-value" style={{ marginTop: 4 }}>
+                    {git.remote}
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="value" style={{ color: 'var(--muted-2)' }}>不是 Git 仓库</div>
+              <div className="value" style={{ color: 'var(--muted-2)' }}>
+                {t('不是 Git 仓库')}
+              </div>
             )}
           </div>
 
           <div className="field">
-            <label>标签</label>
+            <label>{t('标签')}</label>
             <input
               className="text-input"
               value={tagInput}
-              placeholder="用逗号分隔，例如: 3a, fps, 原型"
+              placeholder={t('用逗号分隔，例如: 3a, fps, 原型')}
               onChange={(event) => setTagInput(event.target.value)}
               onBlur={() =>
                 props.onUpdate({
@@ -125,62 +136,65 @@ export function ProjectDrawer(props: Props): JSX.Element {
           </div>
 
           <div className="field">
-            <label>使用情况</label>
+            <label>{t('使用情况')}</label>
             <div className="value">
-              打开 {project.openCount} 次 · 最近 {relativeTime(project.lastOpenedAt)}
+              {t('打开 {count} 次 · 最近 {when}', {
+                count: project.openCount,
+                when: relativeTime(project.lastOpenedAt, t, locale)
+              })}
             </div>
           </div>
 
           {running && (
             <div className="field">
-              <label>运行中</label>
+              <label>{t('运行中')}</label>
               <div className="value">
-                pid {running.pid} · 已运行 {relativeTime(running.startedAt).replace('前', '')}
+                {t('pid {pid} · 已运行 {when}', { pid: running.pid, when: sinceText(running.startedAt, t, locale) })}
               </div>
             </div>
           )}
 
-          <div className="section-title">项目管理</div>
+          <div className="section-title">{t('项目管理')}</div>
           <div className="project-danger">
             <div className="project-danger-row">
               <div className="row-main">
-                <div className="row-title">移出列表</div>
-                <div className="row-sub">只取消 Hub 登记，磁盘文件保持不动</div>
+                <div className="row-title">{t('移出列表')}</div>
+                <div className="row-sub">{t('只取消 Hub 登记，磁盘文件保持不动')}</div>
               </div>
               <button className="btn small" onClick={props.onRemove}>
-                移出列表
+                {t('移出列表')}
               </button>
             </div>
             <div className="project-danger-row">
               <div className="row-main">
-                <div className="row-title">删除项目</div>
-                <div className="row-sub">整个目录移入回收站，可还原</div>
+                <div className="row-title">{t('删除项目')}</div>
+                <div className="row-sub">{t('整个目录移入回收站，可还原')}</div>
               </div>
               <button className="btn small danger" onClick={props.onDelete}>
-                删除
+                {t('删除')}
               </button>
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
             <button className="btn ghost" onClick={props.onRefreshGit}>
-              刷新 Git
+              {t('刷新 Git')}
             </button>
             <button className="btn ghost" onClick={props.onReveal}>
-              <IconFolder /> 打开目录
+              <IconFolder /> {t('打开目录')}
             </button>
           </div>
         </div>
 
         <div className="drawer-foot">
           <button className="btn primary" disabled={project.missing} onClick={() => props.onLaunch('editor')}>
-            <IconEdit /> 打开编辑器
+            <IconEdit /> {t('打开编辑器')}
           </button>
           <button className="btn" disabled={project.missing} onClick={() => props.onLaunch('run')}>
-            <IconPlay /> 运行
+            <IconPlay /> {t('运行')}
           </button>
           <button className="btn" disabled={project.missing} onClick={() => props.onLaunch('debug')}>
-            <IconTerminal /> 调试
+            <IconTerminal /> {t('调试')}
           </button>
         </div>
       </div>

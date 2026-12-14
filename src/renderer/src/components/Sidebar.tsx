@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import iconUrl from '../assets/icon.png'
+import { useT } from '../i18n'
 import { IconCube, IconGear, IconGrid, IconWrench } from './icons'
 
 export type Page = 'projects' | 'engines' | 'toolchains' | 'settings'
@@ -12,14 +13,15 @@ interface Props {
   engineSummary: string
 }
 
-const items: { id: Page; label: string; icon: JSX.Element }[] = [
-  { id: 'projects', label: '项目', icon: <IconGrid /> },
-  { id: 'engines', label: '引擎', icon: <IconCube /> },
-  { id: 'toolchains', label: '工具链', icon: <IconWrench /> },
-  { id: 'settings', label: '设置', icon: <IconGear /> }
-]
-
 export function Sidebar({ page, onNavigate, projectCount, engineCount, engineSummary }: Props): JSX.Element {
+  const t = useT()
+  const items: { id: Page; label: string; icon: JSX.Element }[] = [
+    { id: 'projects', label: t('项目'), icon: <IconGrid /> },
+    { id: 'engines', label: t('引擎'), icon: <IconCube /> },
+    { id: 'toolchains', label: t('工具链'), icon: <IconWrench /> },
+    { id: 'settings', label: t('设置'), icon: <IconGear /> }
+  ]
+
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -45,7 +47,7 @@ export function Sidebar({ page, onNavigate, projectCount, engineCount, engineSum
 
       <div className="sidebar-foot">
         <div>{engineSummary}</div>
-        <div>v0.1.0 · 本地方案</div>
+        <div>{t('v0.1.0 · 本地方案')}</div>
       </div>
     </aside>
   )

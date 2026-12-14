@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import yauzl from 'yauzl'
@@ -14,7 +15,7 @@ export function extractZip(
     mkdirSync(targetDir, { recursive: true })
     yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (err, zipfile) => {
       if (err || !zipfile) {
-        reject(err ?? new Error('无法打开压缩包'))
+        reject(err ?? new Error(t('无法打开压缩包')))
         return
       }
 
@@ -37,7 +38,7 @@ export function extractZip(
 
         zipfile.openReadStream(entry, (streamErr, stream) => {
           if (streamErr || !stream) {
-            reject(streamErr ?? new Error('读取压缩项失败'))
+            reject(streamErr ?? new Error(t('读取压缩项失败')))
             return
           }
           const fullPath = `${targetDir}/${name}`

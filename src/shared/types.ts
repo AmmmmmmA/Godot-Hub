@@ -1,3 +1,5 @@
+import type { Locale } from './i18n'
+
 export type ReleaseChannel = 'stable' | 'beta' | 'rc' | 'dev'
 export type EngineFlavor = 'mono' | 'standard'
 export type Platform = 'windows' | 'linux' | 'macos'
@@ -56,6 +58,8 @@ export interface Settings {
   extraEngineRoots: string[]
   scanDepth: number
   theme: 'dark' | 'light'
+  /** 界面语言；首次启动按系统语言定，之后以用户选择为准 */
+  language: Locale
   confirmVersionMismatch: boolean
   /** 关闭主窗口时隐藏到托盘而不是退出（默认开） */
   closeToTray: boolean

@@ -2,6 +2,7 @@ import type { JSX, KeyboardEvent, MouseEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Engine, Project } from '../../../shared/types'
+import { useLocale, useT } from '../i18n'
 import { relativeTime } from '../lib/format'
 import { IconChevronRight, IconDots, IconFolder, IconStar, IconTerminal, IconTrash, IconX } from './icons'
 
@@ -28,12 +29,14 @@ export function ProjectRow({
   onRemove,
   onDelete
 }: Props): JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const initials = project.name.slice(0, 2).toUpperCase()
   const versionLabel = engine
     ? `${engine.version} ${engine.flavor}`
     : project.detected.version
-      ? `${project.detected.version} 未绑定`
-      : '未绑定引擎'
+      ? t('{version} 未绑定', { version: project.detected.version })
+      : t('未绑定引擎')
 
   const [menu, setMenu] = useState<{ left: number; top: number } | null>(null)
   const kebabRef = useRef<HTMLButtonElement | null>(null)
@@ -49,10 +52,7 @@ export function ProjectRow({
     const rect = event.currentTarget.getBoundingClientRect()
     const left = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8))
     const below = rect.bottom + MENU_HEIGHT
-    const top =
-      below > window.innerHeight
-        ? Math.max(8, rect.top - MENU_HEIGHT - 6)
-        : rect.bottom + 6
+    const top = below > window.innerHeight ? Math.max(8, rect.top - MENU_HEIGHT - 6) : rect.bottom + 6
     setMenu({ left, top })
   }
 
@@ -119,19 +119,19 @@ export function ProjectRow({
               <IconStar filled />
             </span>
           )}
-          {project.missing && <span className="badge danger">目录缺失</span>}
+          {project.missing && <span className="badge danger">{t('目录缺失')}</span>}
         </div>
         <div className="row-sub path">{project.path}</div>
         {project.args && (
-          <div className="row-sub args-line" title={`启动参数：${project.args}`}>
-            <span className="args-tag">参数</span>
+          <div className="row-sub args-line" title={t('启动参数：{args}', { args: project.args })}>
+            <span className="args-tag">{t('参数')}</span>
             {project.args}
           </div>
         )}
       </div>
 
       <div className="row-actions">
-        <span className="row-time">{relativeTime(project.lastOpenedAt)}</span>
+        <span className="row-time">{relativeTime(project.lastOpenedAt, t, locale)}</span>
         <button
           className="btn small ghost"
           onClick={(event) => {
@@ -139,12 +139,12 @@ export function ProjectRow({
             open()
           }}
         >
-          <IconFolder /> 打开项目
+          <IconFolder /> {t('打开项目')}
         </button>
         <button
           ref={kebabRef}
           className={`btn small ghost kebab ${menu ? 'active' : ''}`}
-          title="更多操作"
+          title={t('更多操作')}
           aria-haspopup="menu"
           aria-expanded={Boolean(menu)}
           onClick={toggleMenu}
@@ -163,20 +163,20 @@ export function ProjectRow({
             onClick={(event) => event.stopPropagation()}
           >
             <button className="menu-item" role="menuitem" onClick={pick(open)}>
-              <IconChevronRight /> 打开详情
+              <IconChevronRight /> {t('打开详情')}
             </button>
             <button className="menu-item" role="menuitem" onClick={pick(() => onReveal(project))}>
-              <IconFolder /> 在资源管理器中显示
+              <IconFolder /> {t('在资源管理器中显示')}
             </button>
             <button className="menu-item" role="menuitem" onClick={pick(() => onEditArgs(project))}>
-              <IconTerminal /> 启动参数…
+              <IconTerminal /> {t('启动参数…')}
             </button>
             <div className="menu-sep" />
             <button className="menu-item" role="menuitem" onClick={pick(() => onRemove(project))}>
-              <IconX /> 从列表移除
+              <IconX /> {t('从列表移除')}
             </button>
             <button className="menu-item danger" role="menuitem" onClick={pick(() => onDelete(project))}>
-              <IconTrash /> 删除项目
+              <IconTrash /> {t('删除项目')}
             </button>
           </div>,
           document.body

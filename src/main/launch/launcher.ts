@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readdirSync } from 'node:fs'
@@ -33,7 +34,7 @@ export class Launcher {
 
   start(project: Project, engine: Engine, mode: LaunchMode, extraArgs: string[] = []): Session {
     const running = this.isProjectRunning(project.id)
-    if (running) throw new Error(`项目已在运行中（pid ${running.pid}）`)
+    if (running) throw new Error(t('项目已在运行中（pid {pid}）', { pid: running.pid }))
 
     const exe = engine.consolePath ?? engine.exePath
     const args = buildArgs(project.path, mode, extraArgs)
@@ -49,7 +50,7 @@ export class Launcher {
       })
     } catch (error) {
       // Windows 下不可执行的 exe（文件损坏 / 缺依赖）会在这里同步抛 "spawn UNKNOWN"
-      throw new Error(`引擎无法启动：${(error as Error).message}。请检查引擎文件是否完整`)
+      throw new Error(t('引擎无法启动：{error}。请检查引擎文件是否完整', { error: (error as Error).message }))
     }
 
     const session: Session = {
@@ -82,12 +83,12 @@ export class Launcher {
       current.exitCode = code
       this.children.delete(session.id)
       if (reason) this.push(session.id, 'stderr', reason)
-      this.push(session.id, 'system', `进程退出，退出码 ${code ?? '启动失败'}`)
+      this.push(session.id, 'system', t('进程退出，退出码 {code}', { code: code ?? t('启动失败') }))
       this.hooks.onExit(current)
     }
 
     child.on('error', (err) => {
-      finish(-1, `[启动失败] ${err.message}`)
+      finish(-1, t('[启动失败] {error}', { error: err.message }))
     })
 
     child.on('exit', (code) => {
@@ -127,7 +128,7 @@ export class Launcher {
     } else {
       child.kill('SIGTERM')
     }
-    this.push(sessionId, 'system', '已请求终止进程树')
+    this.push(sessionId, 'system', t('已请求终止进程树'))
   }
 
   stopAll(): void {

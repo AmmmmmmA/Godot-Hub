@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { CatalogItem } from '../../shared/types'
 import { cacheDir } from '../paths'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -26,7 +27,7 @@ export async function fetchJdkCatalog(force = false): Promise<CatalogItem[]> {
   if (!response.ok) throw new Error(`Adoptium API ${response.status}`)
   const assets = (await response.json()) as AdoptiumAsset[]
   const pkg = assets[0]?.binary?.package
-  if (!pkg?.link) throw new Error('Adoptium 未返回可下载的 JDK 包')
+  if (!pkg?.link) throw new Error(t('Adoptium 未返回可下载的 JDK 包'))
 
   const version = assets[0]?.version?.semver ?? '17'
   const items: CatalogItem[] = [

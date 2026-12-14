@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseGodotAssetName } from '../../shared/parsers'
@@ -78,7 +79,7 @@ export async function fetchGodotCatalog(force = false): Promise<CatalogItem[]> {
 
   try {
     const response = await fetch(RELEASES_API, { headers: apiHeaders() })
-    if (!response.ok) throw new Error(`GitHub API ${response.status}（限流时请稍后重试，或设置 GITHUB_TOKEN）`)
+    if (!response.ok) throw new Error(t('GitHub API {status}（限流时请稍后重试，或设置 GITHUB_TOKEN）', { status: response.status }))
     const releases = (await response.json()) as GhRelease[]
     const items = dedupe(releases.flatMap((release) => mapRelease(release)))
     writeCache(items)
@@ -135,7 +136,7 @@ async function enrichFromReleaseAssets(items: CatalogItem[]): Promise<CatalogIte
  */
 async function fetchArchiveCatalog(): Promise<CatalogItem[]> {
   const response = await fetch(ARCHIVE_PAGE, { headers: { 'User-Agent': 'GodotHub' } })
-  if (!response.ok) throw new Error(`归档页 ${response.status}`)
+  if (!response.ok) throw new Error(t('归档页 {status}', { status: response.status }))
   const html = await response.text()
 
   const rawTags = [...html.matchAll(/\/download\/archive\/([0-9][\w.-]*?)(?:["'#?])/g)].map((m) => m[1])
@@ -176,7 +177,7 @@ async function fetchArchiveCatalog(): Promise<CatalogItem[]> {
       items.push({
         id: `godot:${version}:${flavorTag}:${flavor}:templates`,
         kind: 'templates',
-        label: `导出模板 ${version} ${flavor}${channel === 'stable' ? '' : ` (${flavorTag})`}`,
+        label: t('导出模板 {version} {flavor}{suffix}', { version, flavor, suffix: channel === 'stable' ? '' : ` (${flavorTag})` }),
         version,
         channel,
         flavor,
@@ -196,7 +197,7 @@ async function fetchArchiveCatalog(): Promise<CatalogItem[]> {
  */
 async function fetchAtomCatalog(): Promise<CatalogItem[]> {
   const response = await fetch(RELEASES_ATOM, { headers: { 'User-Agent': 'GodotHub' } })
-  if (!response.ok) throw new Error(`Atom 订阅 ${response.status}`)
+  if (!response.ok) throw new Error(t('Atom 订阅 {status}', { status: response.status }))
   const xml = await response.text()
   const tags = [...xml.matchAll(/releases\/tag\/([^"'<>]+)/g)].map((match) => match[1])
   const stable = [...new Set(tags)]
@@ -226,7 +227,7 @@ async function fetchAtomCatalog(): Promise<CatalogItem[]> {
       items.push({
         id: `godot:${version}:stable:${flavor}:templates`,
         kind: 'templates',
-        label: `导出模板 ${version} ${flavor}`,
+        label: t('导出模板 {version} {flavor}', { version, flavor }),
         version,
         channel: 'stable',
         flavor,
@@ -251,7 +252,7 @@ function mapRelease(release: GhRelease): CatalogItem[] {
       items.push({
         id: `godot:${parsed.version}:${parsed.channel}:${parsed.flavor}:templates`,
         kind: 'templates',
-        label: `导出模板 ${parsed.version} ${parsed.flavor}${parsed.channel === 'stable' ? '' : ` (${parsed.channel})`}`,
+        label: t('导出模板 {version} {flavor}{suffix}', { version: parsed.version, flavor: parsed.flavor, suffix: parsed.channel === 'stable' ? '' : ` (${parsed.channel})` }),
         version: parsed.version,
         channel: parsed.channel,
         flavor: parsed.flavor,

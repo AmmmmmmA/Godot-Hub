@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Engine, EnvReport } from '../../../shared/types'
 import { formatBytes } from '../../../shared/parsers'
 import godotLogo from '../assets/godot-logo.png'
+import { useT } from '../i18n'
 import { IconDownload, IconGear, IconRefresh, IconStar, IconTrash } from '../components/icons'
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export function EnginesPage(props: Props): JSX.Element {
+  const t = useT()
   const [menu, setMenu] = useState<{ engine: Engine; x: number; y: number } | null>(null)
 
   const sorted = [...props.engines].sort(
@@ -28,7 +30,7 @@ export function EnginesPage(props: Props): JSX.Element {
   )
 
   const chipsFor = (engine: Engine): string[] => {
-    const chips = ['Windows']
+    const chips = [t('Windows')]
     const templates = props.env?.exportTemplates ?? []
     if (
       templates.some(
@@ -37,11 +39,11 @@ export function EnginesPage(props: Props): JSX.Element {
           (engine.flavor === 'mono' ? tpl.version.includes('mono') : !tpl.version.includes('mono'))
       )
     ) {
-      chips.push('导出模板')
+      chips.push(t('导出模板'))
     }
-    if ((props.env?.managed.jdk.length ?? 0) > 0 && props.env?.managed.android.platformTools) chips.push('Android')
-    if ((props.env?.managed.gradle.length ?? 0) > 0) chips.push('Gradle')
-    if (engine.flavor === 'mono' && (props.env?.dotnet.sdkCount ?? 0) > 0) chips.push('.NET')
+    if ((props.env?.managed.jdk.length ?? 0) > 0 && props.env?.managed.android.platformTools) chips.push(t('Android'))
+    if ((props.env?.managed.gradle.length ?? 0) > 0) chips.push(t('Gradle'))
+    if (engine.flavor === 'mono' && (props.env?.dotnet.sdkCount ?? 0) > 0) chips.push(t('.NET'))
     return chips
   }
 
@@ -58,22 +60,22 @@ export function EnginesPage(props: Props): JSX.Element {
     <>
       <div className="toolbar">
         <button className="btn primary" onClick={props.onOpenInstall}>
-          <IconDownload /> 下载引擎
+          <IconDownload /> {t('下载引擎')}
         </button>
         <button className="btn" onClick={props.onScan} disabled={props.scanning}>
-          <IconRefresh /> {props.scanning ? '扫描中…' : '扫描本机'}
+          <IconRefresh /> {props.scanning ? t('扫描中…') : t('扫描本机')}
         </button>
         <button className="btn ghost" onClick={props.onAdd}>
-          添加本地 exe
+          {t('添加本地 exe')}
         </button>
         <div className="spacer" />
-        <span className="badge">{props.engines.length} 个引擎</span>
+        <span className="badge">{t('{count} 个引擎', { count: props.engines.length })}</span>
       </div>
 
       {sorted.length === 0 ? (
         <div className="empty">
-          <h3>引擎库是空的</h3>
-          <p>先扫描本机已有的 Godot，或从官方下载一个新版本。</p>
+          <h3>{t('引擎库是空的')}</h3>
+          <p>{t('先扫描本机已有的 Godot，或从官方下载一个新版本。')}</p>
         </div>
       ) : (
         <div className="panel">
@@ -84,16 +86,16 @@ export function EnginesPage(props: Props): JSX.Element {
                 <div className="row-title">
                   {engine.version}
                   <span className={`badge ${engine.flavor === 'mono' ? 'mono' : 'accent'}`}>
-                    {engine.flavor === 'mono' ? '.NET' : '标准版'}
+                    {engine.flavor === 'mono' ? '.NET' : t('标准版')}
                   </span>
                   <span className="badge">{engine.channel}</span>
                   {engine.isDefault && (
                     <span className="badge accent">
-                      <IconStar filled /> 默认
+                      <IconStar filled /> {t('默认')}
                     </span>
                   )}
-                  {engine.isMissing && <span className="badge danger">文件缺失</span>}
-                  {!engine.verified && <span className="badge warn">未验证</span>}
+                  {engine.isMissing && <span className="badge danger">{t('文件缺失')}</span>}
+                  {!engine.verified && <span className="badge warn">{t('未验证')}</span>}
                 </div>
                 <div className="row-sub" title={engine.exePath}>
                   {engine.exePath} · {formatBytes(engine.sizeBytes)}
@@ -108,7 +110,7 @@ export function EnginesPage(props: Props): JSX.Element {
               </div>
               <div className="row-actions">
                 <button className="btn small" onClick={(event) => openMenu(engine, event)}>
-                  <IconGear /> 管理
+                  <IconGear /> {t('管理')}
                 </button>
               </div>
             </div>
@@ -130,7 +132,7 @@ export function EnginesPage(props: Props): JSX.Element {
                 setMenu(null)
               }}
             >
-              管理模块
+              {t('管理模块')}
             </button>
             <button
               className="menu-item"
@@ -139,7 +141,7 @@ export function EnginesPage(props: Props): JSX.Element {
                 setMenu(null)
               }}
             >
-              在资源管理器中显示
+              {t('在资源管理器中显示')}
             </button>
             {!menu.engine.isDefault && (
               <button
@@ -149,7 +151,7 @@ export function EnginesPage(props: Props): JSX.Element {
                   setMenu(null)
                 }}
               >
-                设为默认编辑器
+                {t('设为默认编辑器')}
               </button>
             )}
             <button
@@ -159,7 +161,7 @@ export function EnginesPage(props: Props): JSX.Element {
                 setMenu(null)
               }}
             >
-              从列表移除（保留文件）
+              {t('从列表移除（保留文件）')}
             </button>
             {menu.engine.source === 'downloaded' && !menu.engine.isMissing && (
               <button
@@ -169,7 +171,7 @@ export function EnginesPage(props: Props): JSX.Element {
                   setMenu(null)
                 }}
               >
-                <IconTrash /> 删除引擎文件
+                <IconTrash /> {t('删除引擎文件')}
               </button>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { randomUUID } from 'node:crypto'
 import type { Job } from '../../shared/types'
 
@@ -86,7 +87,7 @@ export class JobCenter {
     this.controllers.get(id)?.abort()
     this.controllers.delete(id)
     this.running.delete(id)
-    this.patch(id, { state: 'paused', speedBps: 0, message: '已暂停' })
+    this.patch(id, { state: 'paused', speedBps: 0, message: t('已暂停') })
     this.pump()
   }
 
@@ -95,7 +96,7 @@ export class JobCenter {
     if (!job) return
     const runner = this.runners.get(id)
     if (!runner) {
-      this.patch(id, { state: 'failed', error: '任务已失效，请重新安装' })
+      this.patch(id, { state: 'failed', error: t('任务已失效，请重新安装') })
       return
     }
     this.paused.delete(id)
@@ -113,7 +114,7 @@ export class JobCenter {
     this.controllers.delete(id)
     this.queue = this.queue.filter((item) => item !== id)
     this.running.delete(id)
-    this.patch(id, { state: 'failed', error: '已取消', speedBps: 0 })
+    this.patch(id, { state: 'failed', error: t('已取消'), speedBps: 0 })
     this.pump()
   }
 

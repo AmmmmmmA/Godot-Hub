@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { promises as fsp } from 'node:fs'
@@ -8,7 +9,7 @@ import type { Engine, Project } from '../../shared/types'
 /** 扫描被用户取消：上层据此区分「取消」与真正的错误 */
 export class ScanCancelledError extends Error {
   constructor() {
-    super('扫描已取消')
+    super(t('扫描已取消'))
     this.name = 'ScanCancelledError'
   }
 }

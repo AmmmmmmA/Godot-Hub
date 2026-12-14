@@ -1,8 +1,10 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { EVT } from '../shared/ipc'
+import { normalizeLocale } from '../shared/i18n'
 import { fetchGodotCatalog } from './catalog/godot'
 import { JobCenter } from './download/jobs'
+import { setMainLocale, t } from './i18n'
 import { Installer } from './install/installer'
 import { focusWindow, registerIpc } from './ipc'
 import { Launcher } from './launch/launcher'
@@ -34,9 +36,9 @@ function recentProjects(limit = 5): { id: string; name: string }[] {
 function buildTrayMenu(): Menu {
   const recent = recentProjects()
   return Menu.buildFromTemplate([
-    { label: '显示主窗口', click: () => focusWindow() },
+    { label: t('显示主窗口'), click: () => focusWindow() },
     {
-      label: '最近项目',
+      label: t('最近项目'),
       enabled: recent.length > 0,
       submenu: recent.map((project) => ({
         label: project.name,
@@ -48,7 +50,7 @@ function buildTrayMenu(): Menu {
     },
     { type: 'separator' },
     {
-      label: '退出',
+      label: t('退出'),
       click: () => {
         quitting = true
         app.quit()
@@ -138,6 +140,9 @@ if (!gotLock) {
   app.whenReady().then(() => {
     nativeTheme.themeSource = 'dark'
     app.setAppUserModelId('dev.godothub.app')
+    // 首次启动按系统语言定界面语言；之后以用户在设置里的选择为准
+    if (db.firstRun) db.updateSettings({ language: normalizeLocale(app.getLocale()) })
+    setMainLocale(db.settings.language)
     registerIpc({ db, launcher, jobs, installer, broadcast, refreshTray: refreshTrayMenu })
     createWindow()
     createTray()
