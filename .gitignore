@@ -31,3 +31,7 @@ scripts/shot-*.mjs
 scripts/probe-*.mjs
 scripts/_*.mjs
 scripts/raster-official.mjs
+
+# Tauri / Rust 产物
+src-tauri/target/
+src-tauri/gen/

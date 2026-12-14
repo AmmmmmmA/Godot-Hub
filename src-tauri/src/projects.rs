@@ -1,0 +1,354 @@
+//! 项目扫描 / 新建 / 刷新。
+
+use crate::i18n::{t, t1};
+use crate::model::{CreateProjectInput, Engine, Project};
+use crate::parsers::{parse_project_godot, pick_engine_for_project};
+use crate::sys::now_ms;
+use base64::Engine as _;
+use sha1::{Digest, Sha1};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const SKIP_DIRS: [&str; 9] = [
+    ".godot",
+    ".git",
+    ".import",
+    "node_modules",
+    ".svn",
+    "build",
+    "dist",
+    "target",
+    "release",
+];
+
+pub fn project_id_for(path: &str) -> String {
+    let mut hasher = Sha1::new();
+    hasher.update(path.to_lowercase().as_bytes());
+    let digest = hasher.finalize();
+    let hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
+    format!("p-{}", &hex[..12])
+}
+
+fn icon_to_data_url(dir: &Path, icon_path: Option<&str>) -> Option<String> {
+    let icon_path = icon_path?;
+    let relative = icon_path.strip_prefix("res://").unwrap_or(icon_path);
+    let full = dir.join(relative);
+    let meta = fs::metadata(&full).ok()?;
+    if meta.len() > 512 * 1024 {
+        return None;
+    }
+    let ext = full
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
+        _ => return None,
+    };
+    let bytes = fs::read(&full).ok()?;
+    Some(format!(
+        "data:{};base64,{}",
+        mime,
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+pub fn read_project_at(dir: &Path, engines: &[Engine]) -> Option<Project> {
+    let file = dir.join("project.godot");
+    if !file.exists() {
+        return None;
+    }
+    let text = fs::read_to_string(&file).ok()?;
+    let info = parse_project_godot(&text);
+
+    let name = if info.name.is_empty() {
+        dir.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default()
+    } else {
+        info.name.clone()
+    };
+
+    let suggested = pick_engine_for_project(engines, info.version.as_deref(), info.dotnet);
+
+    Some(Project {
+        id: project_id_for(&dir.to_string_lossy()),
+        path: dir.to_string_lossy().to_string(),
+        name,
+        engine_id: suggested.map(|e| e.id),
+        engine_locked: Some(false),
+        detected: crate::model::DetectedProjectInfo {
+            version: info.version.clone(),
+            renderer: info.renderer.clone(),
+            dotnet: info.dotnet,
+        },
+        tags: Vec::new(),
+        favorite: false,
+        args: None,
+        icon_data_url: icon_to_data_url(dir, info.icon.as_deref()),
+        last_opened_at: None,
+        open_count: 0,
+        missing: false,
+        added_at: now_ms(),
+    })
+}
+
+#[derive(Debug)]
+pub struct ScanCancelled;
+
+/// 在指定根目录下递归查找 project.godot
+pub fn find_project_dirs(
+    root: &Path,
+    max_depth: u32,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<PathBuf>, ScanCancelled> {
+    use std::sync::atomic::Ordering;
+
+    let mut dirs = Vec::new();
+    let mut pending: Vec<(PathBuf, u32)> = vec![(root.to_path_buf(), 0)];
+
+    while let Some((dir, depth)) = pending.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ScanCancelled);
+        }
+        if dir.join("project.godot").is_file() {
+            dirs.push(dir);
+            continue;
+        }
+        if depth >= max_depth {
+            continue;
+        }
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                pending.push((entry.path(), depth + 1));
+            }
+        }
+    }
+    Ok(dirs)
+}
+
+pub fn scan_roots(
+    roots: &[String],
+    depth: u32,
+    engines: &[Engine],
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<Project>, String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut projects = Vec::new();
+
+    for root in roots {
+        let path = Path::new(root);
+        if !path.exists() {
+            continue;
+        }
+        let dirs = find_project_dirs(path, depth, cancel).map_err(|_| t("扫描已取消"))?;
+        for dir in dirs {
+            let key = dir.to_string_lossy().to_lowercase();
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            if let Some(project) = read_project_at(&dir, engines) {
+                projects.push(project);
+            }
+        }
+    }
+    Ok(projects)
+}
+
+/// 刷新已有项目：更新缺失状态与检测信息，保留用户数据（标签/收藏/引擎绑定）
+pub fn refresh_project(project: &Project, engines: &[Engine]) -> Project {
+    let dir = Path::new(&project.path);
+    if !dir.join("project.godot").exists() {
+        let mut next = project.clone();
+        next.missing = true;
+        return next;
+    }
+    let reread = match read_project_at(dir, engines) {
+        Some(value) => value,
+        None => {
+            let mut next = project.clone();
+            next.missing = true;
+            return next;
+        }
+    };
+
+    let mut next = project.clone();
+    next.name = reread.name;
+    next.detected = reread.detected;
+    if reread.icon_data_url.is_some() {
+        next.icon_data_url = reread.icon_data_url;
+    }
+    if project.engine_locked != Some(true) {
+        next.engine_id = reread.engine_id;
+    }
+    next.missing = false;
+    next
+}
+
+const NAME_ILLEGAL: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
+fn minor_of(version: &str) -> String {
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.len() >= 2 {
+        format!("{}.{}", parts[0], parts[1])
+    } else {
+        version.to_string()
+    }
+}
+
+fn project_file(
+    name: &str,
+    engine_version: &str,
+    renderer: &str,
+    template: &str,
+    dotnet: bool,
+) -> String {
+    let major3 = engine_version.starts_with('3');
+    let features = [minor_of(engine_version), renderer.to_string()];
+    let mut lines: Vec<String> = vec![
+        "; Engine configuration file.".into(),
+        t("; 由 Godot Hub 创建，之后请用编辑器修改。"),
+        String::new(),
+        format!("config_version={}", if major3 { 4 } else { 5 }),
+        String::new(),
+        "[application]".into(),
+        String::new(),
+        format!("config/name=\"{}\"", name),
+    ];
+    if template != "empty" {
+        lines.push("run/main_scene=\"res://scenes/main.tscn\"".into());
+    }
+    let quoted: Vec<String> = features.iter().map(|f| format!("\"{}\"", f)).collect();
+    lines.push(format!(
+        "config/features=PackedStringArray({})",
+        quoted.join(", ")
+    ));
+    lines.push(String::new());
+
+    if dotnet {
+        lines.push("[dotnet]".into());
+        lines.push(String::new());
+        lines.push(format!("project/assembly_name=\"{}\"", name));
+        lines.push(String::new());
+    }
+
+    let method = match renderer {
+        "Forward Plus" => Some("forward_plus"),
+        "Mobile" => Some("mobile"),
+        "Compatibility" => Some("gl_compatibility"),
+        _ => None,
+    };
+    if let Some(method) = method {
+        lines.push("[rendering]".into());
+        lines.push(String::new());
+        lines.push(format!("renderer/rendering_method=\"{}\"", method));
+        lines.push(String::new());
+    }
+
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+fn scene_file(template: &str, engine_version: &str) -> String {
+    let format = if engine_version.starts_with('3') { 2 } else { 3 };
+    if template == "3d" {
+        [
+            format!("[gd_scene format={}]", format),
+            String::new(),
+            "[node name=\"Main\" type=\"Node3D\"]".into(),
+            String::new(),
+            "[node name=\"Camera3D\" type=\"Camera3D\" parent=\".\"]".into(),
+            "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 4)".into(),
+            String::new(),
+        ]
+        .join("\n")
+    } else {
+        [
+            format!("[gd_scene format={}]", format),
+            String::new(),
+            "[node name=\"Main\" type=\"Node2D\"]".into(),
+            String::new(),
+            "[node name=\"Camera2D\" type=\"Camera2D\" parent=\".\"]".into(),
+            String::new(),
+        ]
+        .join("\n")
+    }
+}
+
+/// 在 parentDir/name 下生成一个最小可打开的 Godot 项目
+pub fn create_project(input: &CreateProjectInput, engines: &[Engine]) -> Result<Project, String> {
+    let name = input.name.trim().to_string();
+    if name.is_empty() {
+        return Err(t("请填写项目名称"));
+    }
+    if name.chars().any(|c| NAME_ILLEGAL.contains(&c)) || name.chars().any(|c| (c as u32) < 0x20)
+    {
+        return Err(t("项目名称不能包含 < > : \" / \\ | ? * 等字符"));
+    }
+    if !Path::new(&input.parent_dir).is_absolute() {
+        return Err(t("项目位置必须是绝对路径"));
+    }
+
+    let engine = engines
+        .iter()
+        .find(|item| item.id == input.engine_id)
+        .ok_or_else(|| t("请选择用来创建的引擎版本"))?;
+    if input.dotnet && engine.flavor != "mono" {
+        return Err(t("该引擎不是 .NET 版，无法创建 C# 项目"));
+    }
+
+    let target = Path::new(&input.parent_dir).join(&name);
+    if target.exists() {
+        let count = fs::read_dir(&target).map(|e| e.count()).unwrap_or(0);
+        if count > 0 {
+            return Err(t1(
+                "目录已存在且不为空：{path}",
+                "path",
+                target.to_string_lossy(),
+            ));
+        }
+    } else {
+        fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+
+    fs::write(
+        target.join("project.godot"),
+        project_file(
+            &name,
+            &engine.version,
+            &input.renderer,
+            &input.template,
+            input.dotnet,
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(target.join(".gitignore"), ".godot/\n").map_err(|e| e.to_string())?;
+
+    if input.template != "empty" {
+        fs::create_dir_all(target.join("scenes")).map_err(|e| e.to_string())?;
+        fs::write(
+            target.join("scenes").join("main.tscn"),
+            scene_file(&input.template, &engine.version),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    let project = read_project_at(&target, engines)
+        .ok_or_else(|| t("项目创建后无法读取 project.godot"))?;
+    let mut project = project;
+    project.engine_id = Some(engine.id.clone());
+    Ok(project)
+}

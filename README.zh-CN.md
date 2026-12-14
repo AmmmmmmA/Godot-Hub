@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#系统要求)
-[![Electron](https://img.shields.io/badge/Electron-33-47848F.svg)](https://www.electronjs.org/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg)](https://tauri.app/)
 [![Version](https://img.shields.io/badge/version-0.1.0-orange.svg)](../../releases)
 
 [English](README.md) · **简体中文**
@@ -66,30 +66,26 @@ godot --path D:\GodotProjects\MyGame     --headless --main-pack "D:\build\game.p
 git clone https://github.com/AmmmmmmA/Godot-Hub.git
 cd Godot-Hub
 npm install
-npm run dev        # 开发模式
-npm run typecheck  # 类型检查（三份 tsconfig）
-npm run build      # 打包到 out/
-npm run dist       # 生成 NSIS 安装包 + 便携版（release/）
+npm run dev        # Tauri 开发窗口 + Vite HMR（:5173）
+npm run dev:web    # 只在浏览器里预览界面（没有原生 API）
+npm run typecheck  # tsc --noEmit
+npm run build      # 生成 NSIS 安装包 + 便携 exe（src-tauri/target/release）
 ```
 
 可选：运行前设置 `GITHUB_TOKEN` 可以抬高 GitHub API 的限流阈值。不设置也能用，清单会走官方归档页（这本来就是默认主源），文件大小显示为「下载后确认」。
 
 ## Windows 打包注意
 
-账户没有符号链接权限时，electron-builder 解压 `winCodeSign` 会因里面的 macOS dylib 符号链接失败。用三步绕开：
-
 ```bash
-npx electron-builder --win dir --config.win.signAndEditExecutable=false --publish never
-# 手工写入图标 / 版本信息（rcedit 在 electron-builder 缓存里）
-"$LOCALAPPDATA\electron-builder\Cache\winCodeSign\*\rcedit-x64.exe" `
-  release\win-unpacked\"Godot Hub.exe" --set-icon build\icon.ico `
-  --set-file-version 0.1.0.0 --set-product-version 0.1.0.0 `
-  --set-version-string ProductName "Godot Hub"
-npx electron-builder --win nsis portable --prepackaged release\win-unpacked `
-  --config.win.signAndEditExecutable=false --publish never
+npm run build            # NSIS 安装包（当前用户安装）+ 便携 exe
+npx tauri build --debug  # 同一条流水线，debug 配置，便于快速自测
 ```
 
-`build/icon.ico` 由 `scripts/make-icon-ico.ps1` 从 `build/icon-{16..256}.png` 合成。
+产物在 `src-tauri/target/release/`（`Godot Hub.exe`、`bundle/nsis/*.exe`）。图标用 `npx tauri icon build/icon.png` 一次性生成；`build/icon.ico` 仍保留给便携版 / 快捷方式使用。
+
+安装包默认按当前用户安装（`installMode: currentUser`），NSIS 文案带简体中文与英文两种。
+
+Rust 走 MSVC 链接，所以需要 `rustup default stable-x86_64-pc-windows-msvc` 和可用的 `link.exe`。首次编译要几分钟，之后只重编 `src-tauri/src`。
 
 ## 数据位置
 
@@ -119,4 +115,4 @@ npx electron-builder --win nsis portable --prepackaged release\win-unpacked `
 
 MIT，见 [LICENSE](LICENSE)。
 
-Godot Hub 是独立项目，**与 Godot Foundation 无隶属、认可或赞助关系**。*Godot* 与 Godot 徽标是 Godot Foundation 的商标；仓库内 `build/godot-*.png`、`build/godot-icon.svg` 为按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用的官方素材。Electron、React 等依赖各自保留其许可证。
+Godot Hub 是独立项目，**与 Godot Foundation 无隶属、认可或赞助关系**。*Godot* 与 Godot 徽标是 Godot Foundation 的商标；仓库内 `build/godot-*.png`、`build/godot-icon.svg` 为按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用的官方素材。Tauri、React、Rust 依赖等各自保留其许可证。

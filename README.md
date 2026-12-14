@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#requirements)
-[![Electron](https://img.shields.io/badge/Electron-33-47848F.svg)](https://www.electronjs.org/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg)](https://tauri.app/)
 [![Version](https://img.shields.io/badge/version-0.1.0-orange.svg)](../../releases)
 
 **English** · [简体中文](README.zh-CN.md)
@@ -53,8 +53,8 @@ Quoted values survive the split, so Windows paths keep their backslashes; an unc
 
 ## Requirements
 
-- Windows 10 / 11, x64
-- To run from source: Node.js 20+ and npm
+- Windows 10 / 11, x64 (WebView2 Runtime is preinstalled on 11 and on up-to-date 10)
+- To run from source: Node.js 20+, npm, Rust stable (MSVC toolchain) and the Visual Studio Build Tools with "Desktop development with C++"
 
 ## Download
 
@@ -66,30 +66,26 @@ Prebuilt installers (NSIS + portable) are published on the [Releases](../../rele
 git clone https://github.com/AmmmmmmA/Godot-Hub.git
 cd Godot-Hub
 npm install
-npm run dev        # development
-npm run typecheck  # tsc, three projects
-npm run build      # bundle to out/
-npm run dist       # NSIS installer + portable build into release/
+npm run dev        # Tauri dev window + Vite HMR on :5173
+npm run dev:web    # browser-only preview of the renderer (no native API)
+npm run typecheck  # tsc --noEmit
+npm run build      # NSIS installer + portable exe into src-tauri/target/release
 ```
 
 Optional: set `GITHUB_TOKEN` before `npm run dev` to raise the GitHub API rate limit. Without it the catalog falls back to the official archive page (which is the default source anyway) and file sizes are shown as "confirmed after download".
 
 ## Packaging on Windows
 
-When the account has no symlink privilege, electron-builder fails to unpack `winCodeSign` (it contains macOS dylibs as symlinks). Work around it in three passes:
-
 ```bash
-npx electron-builder --win dir --config.win.signAndEditExecutable=false --publish never
-# write icon / version info manually (rcedit lives in the electron-builder cache)
-"$LOCALAPPDATA\electron-builder\Cache\winCodeSign\*\rcedit-x64.exe" `
-  release\win-unpacked\"Godot Hub.exe" --set-icon build\icon.ico `
-  --set-file-version 0.1.0.0 --set-product-version 0.1.0.0 `
-  --set-version-string ProductName "Godot Hub"
-npx electron-builder --win nsis portable --prepackaged release\win-unpacked `
-  --config.win.signAndEditExecutable=false --publish never
+npm run build            # NSIS installer (currentUser) + portable exe
+npx tauri build --debug  # same pipeline, debug profile, for quick checks
 ```
 
-`build/icon.ico` is generated from `build/icon-{16..256}.png` by `scripts/make-icon-ico.ps1`.
+Output lands in `src-tauri/target/release/` (`Godot Hub.exe`, `bundle/nsis/*.exe`). Icons are generated once by `npx tauri icon build/icon.png`; `build/icon.ico` is still kept for the portable/shortcut artwork.
+
+The installer is per-user by default (`installMode: currentUser`) and ships Simplified Chinese + English NSIS strings.
+
+Rust links against the MSVC toolchain, so `rustup default stable-x86_64-pc-windows-msvc` and a working `link.exe` are required. First build takes a few minutes; later builds recompile only `src-tauri/src`.
 
 ## Where data lives
 
@@ -119,4 +115,4 @@ Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) 
 
 MIT — see [LICENSE](LICENSE).
 
-Godot Hub is an independent project and is **not affiliated with, endorsed by, or sponsored by the Godot Foundation**. *Godot* and the Godot logo are trademarks of the Godot Foundation; the bundled logo artwork (`build/godot-*.png`, `build/godot-icon.svg`) is used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and belongs to its authors. Electron, React and all other dependencies keep their own licenses.
+Godot Hub is an independent project and is **not affiliated with, endorsed by, or sponsored by the Godot Foundation**. *Godot* and the Godot logo are trademarks of the Godot Foundation; the bundled logo artwork (`build/godot-*.png`, `build/godot-icon.svg`) is used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and belongs to its authors. Tauri, React, Rust crates and all other dependencies keep their own licenses.
