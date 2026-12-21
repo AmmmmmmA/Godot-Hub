@@ -141,6 +141,7 @@ pub fn parse_godot_asset_name(file: &str) -> Option<ParsedAsset> {
         "linux.x86_64" => Some(("linux", "x64")),
         "linux_arm64" => Some(("linux", "arm64")),
         "osx.universal" => Some(("macos", "universal")),
+        "macos.universal" => Some(("macos", "universal")),
         _ => None,
     }?;
 

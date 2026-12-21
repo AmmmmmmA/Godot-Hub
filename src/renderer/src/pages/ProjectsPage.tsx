@@ -8,6 +8,8 @@ import { IconFolder, IconGrid, IconRefresh } from '../components/icons'
 interface Props {
   projects: Project[]
   engines: Engine[]
+  /** 项目 id → 图标 data URL（按需加载） */
+  icons: Record<string, string>
   query: string
   scanning: boolean
   onOpenProject: (project: Project) => void
@@ -86,6 +88,7 @@ export function ProjectsPage(props: Props): JSX.Element {
               key={project.id}
               project={project}
               engine={props.engines.find((engine) => engine.id === project.engineId)}
+              icon={props.icons[project.id]}
               onOpen={props.onOpenProject}
               onReveal={props.onRevealProject}
               onEditArgs={props.onEditArgs}

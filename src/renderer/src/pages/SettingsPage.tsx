@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { LOCALES, type Locale } from '../../../shared/i18n'
+import { formatBytes } from '../../../shared/parsers'
 import type { EnvReport, Settings } from '../../../shared/types'
 import { useT } from '../i18n'
 import { IconFolder, IconTrash } from '../components/icons'
@@ -22,8 +23,13 @@ export function SettingsPage({
   onOpenPath
 }: Props): JSX.Element {
   const t = useT()
-  const componentsDir = env?.componentsDir ?? '%LOCALAPPDATA%\\GodotHub\\components'
+  /** Windows 用反斜杠、macOS 用正斜杠；路径优先取后端实测值 */
+  const sep = env?.platform === 'macos' ? '/' : '\\'
+  const joinPath = (...parts: string[]): string => parts.join(sep)
+  const componentsDir = env?.componentsDir ?? ''
   const componentsBytes = env?.componentsBytes ?? 0
+  const configFile = env ? joinPath(env.appDataDir, 'godothub.json') : '—'
+  const enginesDir = env ? joinPath(env.disk.path, 'engines') : '—'
 
   const changeComponentsDir = async (): Promise<void> => {
     const picked = await onPickFolder()
@@ -34,7 +40,7 @@ export function SettingsPage({
       window.confirm(
         t(
           '把现有组件（{size}）一起迁移到新位置？\n\n确定：复制到新位置并删除旧内容\n取消：只改位置，旧组件留在 {dir}',
-          { size: bytesLabel(componentsBytes), dir: componentsDir }
+          { size: formatBytes(componentsBytes), dir: componentsDir }
         )
       )
     await onComponentsRootChange(picked, move)
@@ -196,7 +202,7 @@ export function SettingsPage({
           <div className="row-main">
             <div className="row-title">{t('JDK / Android SDK / Gradle 安装目录')}</div>
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
-              {t('{dir} · 当前占用 {size}', { dir: componentsDir, size: bytesLabel(componentsBytes) })}
+              {t('{dir} · 当前占用 {size}', { dir: componentsDir, size: formatBytes(componentsBytes) })}
             </div>
           </div>
           <div className="row-actions">
@@ -223,7 +229,7 @@ export function SettingsPage({
           <div className="row-main">
             <div className="row-title">{t('配置与索引')}</div>
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
-              %APPDATA%\GodotHub\godothub.json
+              {configFile}
             </div>
           </div>
         </div>
@@ -231,7 +237,7 @@ export function SettingsPage({
           <div className="row-main">
             <div className="row-title">{t('引擎安装库')}</div>
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
-              %LOCALAPPDATA%\GodotHub\engines
+              {enginesDir}
             </div>
           </div>
         </div>
@@ -239,18 +245,11 @@ export function SettingsPage({
           <div className="row-main">
             <div className="row-title">{t('Godot 配置目录（导出模板写入处）')}</div>
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
-              {env?.godotConfigDir ?? '%APPDATA%\\Godot'}
+              {env?.godotConfigDir ?? '—'}
             </div>
           </div>
         </div>
       </div>
     </>
   )
-}
-
-function bytesLabel(bytes: number): string {
-  if (bytes <= 0) return '0 B'
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
 }

@@ -1,17 +1,24 @@
 //! 环境体检：.NET / 导出模板 / JDK / Android SDK / Gradle / Git / 磁盘 / 组件库。
 
 use crate::godot_settings::list_godot_settings;
+use crate::host::Host;
 use crate::model::{
     AndroidRoot, AndroidSdkReport, DiskReport, DotnetReport, EnvReport, ExportTemplate, GitReport,
-    GradleDist, GradleReport, JdkReport, ManagedAndroid, ManagedComponents, PathJava,
+    GradleDist, GradleReport, JdkReport, ManagedAndroid, ManagedComponents, PathJava, XcodeReport,
 };
-use crate::paths::{components_dir, export_templates_dir, godot_config_dir, local_data_dir};
-use crate::sys::{dir_size, drive_roots, find_on_path, read_dir, run_ok, same_dir};
+use crate::paths::{
+    android_sdk_dir, export_templates_dir, godot_config_dir, gradle_dir, jdk_dir,
+    local_data_dir,
+};
+use crate::sys::{dir_size, drive_roots, find_on_path, read_dir, run_ok, same_dir, Capture};
 use once_cell::sync::Lazy;
 use regex::Regex;
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+// 平台相关的可执行文件名统一来自 Host（见 host.rs），这里不再各自 cfg。
 
 static RELEASE_VERSION: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"JAVA_VERSION="([^"]+)""#).unwrap());
@@ -21,27 +28,24 @@ static SDK_DIR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[(.+?)\]").unwrap());
 static GRADLE_BIN: Lazy<Regex> = Lazy::new(|| Regex::new(r"^gradle-.+-bin$").unwrap());
 
 fn looks_like_android_sdk(dir: &Path) -> bool {
-    dir.join("platform-tools").join("adb.exe").exists()
+    dir.join("platform-tools").join(Host::current().adb_bin).exists()
         || dir.join("platforms").exists()
         || dir.join("build-tools").exists()
         || dir.join("cmdline-tools").exists()
 }
 
 fn unique_paths(list: Vec<String>) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    let mut result = Vec::new();
+    let mut seen: HashSet<String> = HashSet::with_capacity(list.len());
+    let mut result = Vec::with_capacity(list.len());
     for item in list {
         if item.trim().is_empty() {
             continue;
         }
-        let normalized = PathBuf::from(&item)
-            .to_string_lossy()
-            .to_string();
+        let normalized = PathBuf::from(&item).to_string_lossy().to_string();
         let key = normalized.to_lowercase();
-        if seen.contains(&key) {
+        if !seen.insert(key) {
             continue;
         }
-        seen.push(key);
         result.push(normalized);
     }
     result
@@ -57,20 +61,38 @@ fn android_sdk_candidates(configured: &[String]) -> Vec<String> {
             }
         }
     }
-    list.push(components_dir().join("android-sdk").to_string_lossy().to_string());
-    if let Ok(local) = env::var("LOCALAPPDATA") {
+    list.push(android_sdk_dir().to_string_lossy().to_string());
+    #[cfg(windows)]
+    {
+        if let Ok(local) = env::var("LOCALAPPDATA") {
+            list.push(
+                PathBuf::from(local)
+                    .join("Android")
+                    .join("Sdk")
+                    .to_string_lossy()
+                    .to_string(),
+            );
+        }
+    }
+    // macOS 上 Android Studio / sdkmanager 的默认落点：~/Library/Android/sdk
+    #[cfg(not(windows))]
+    {
         list.push(
-            PathBuf::from(local)
+            crate::paths::home_dir()
+                .join("Library")
                 .join("Android")
-                .join("Sdk")
+                .join("sdk")
                 .to_string_lossy()
                 .to_string(),
         );
     }
     for root in drive_roots() {
-        for name in ["Android SDK", "AndroidSDK", "Android\\Sdk", "Android", "Sdk"] {
+        for name in ["Android SDK", "AndroidSDK"] {
             list.push(root.join(name).to_string_lossy().to_string());
         }
+        list.push(root.join("Android").join("Sdk").to_string_lossy().to_string());
+        list.push(root.join("Android").to_string_lossy().to_string());
+        list.push(root.join("Sdk").to_string_lossy().to_string());
     }
 
     unique_paths(list)
@@ -90,7 +112,7 @@ fn java_home_candidates(configured: &[String]) -> Vec<String> {
             list.push(home);
         }
     }
-    let hub_jdk = components_dir().join("jdk");
+    let hub_jdk = jdk_dir();
     for name in read_dir(&hub_jdk) {
         list.push(hub_jdk.join(name).to_string_lossy().to_string());
     }
@@ -116,15 +138,59 @@ fn java_home_candidates(configured: &[String]) -> Vec<String> {
         }
     }
 
-    if let Some(java_exe) = find_on_path("java.exe") {
+    let host = Host::current();
+    if let Some(java_exe) = find_on_path(host.java_bin) {
         if let Some(home) = java_exe.parent().and_then(|p| p.parent()) {
             list.push(home.to_string_lossy().to_string());
         }
     }
 
+    // macOS：/Library/Java/JavaVirtualMachines 下是标准位置；Homebrew 的 openjdk 在 opt 里
+    #[cfg(target_os = "macos")]
+    {
+        let mut mac_bases: Vec<PathBuf> = vec![PathBuf::from("/Library/Java/JavaVirtualMachines")];
+        mac_bases.push(
+            crate::paths::home_dir()
+                .join("Library")
+                .join("Java")
+                .join("JavaVirtualMachines"),
+        );
+        for base in mac_bases {
+            for name in read_dir(&base) {
+                if name.starts_with('.') {
+                    continue;
+                }
+                list.push(
+                    base.join(&name)
+                        .join("Contents")
+                        .join("Home")
+                        .to_string_lossy()
+                        .to_string(),
+                );
+            }
+        }
+        for opt in ["/opt/homebrew/opt", "/usr/local/opt"] {
+            for name in read_dir(Path::new(opt)) {
+                if name.contains("openjdk") {
+                    list.push(
+                        Path::new(opt)
+                            .join(&name)
+                            .join("libexec")
+                            .join("openjdk.jdk")
+                            .join("Contents")
+                            .join("Home")
+                            .to_string_lossy()
+                            .to_string(),
+                    );
+                }
+            }
+        }
+    }
+
     unique_paths(list)
         .into_iter()
-        .filter(|dir| Path::new(dir).join("bin").join("java.exe").exists())
+        // macOS 没装 JDK 时 /usr/bin/java 仍是系统桩，别把它当成 JDK
+        .filter(|dir| dir != "/usr" && Path::new(dir).join("bin").join(host.java_bin).exists())
         .collect()
 }
 
@@ -148,7 +214,7 @@ fn gradle_cache_distributions() -> Vec<GradleDist> {
                     continue;
                 }
                 let dir = base.join(&name).join(&hash).join(&dist);
-                if !dir.join("bin").join("gradle.bat").exists() {
+                if !dir.join("bin").join(Host::current().gradle_script).exists() {
                     continue;
                 }
                 found.push(GradleDist {
@@ -166,15 +232,16 @@ fn gradle_cache_distributions() -> Vec<GradleDist> {
 }
 
 fn android_reduce(dir: &str) -> AndroidRoot {
+    let host = Host::current();
     let base = Path::new(dir);
     AndroidRoot {
         path: dir.to_string(),
-        platform_tools: base.join("platform-tools").join("adb.exe").exists(),
+        platform_tools: base.join("platform-tools").join(host.adb_bin).exists(),
         cmdline_tools: base
             .join("cmdline-tools")
             .join("latest")
             .join("bin")
-            .join("sdkmanager.bat")
+            .join(host.sdkmanager_bin)
             .exists(),
         build_tools: read_dir(&base.join("build-tools")),
         platforms: read_dir(&base.join("platforms")),
@@ -189,8 +256,22 @@ fn android_score(root: &AndroidRoot) -> i64 {
         + root.platforms.len() as i64
 }
 
+fn empty_capture() -> Capture {
+    Capture {
+        code: None,
+        stdout: String::new(),
+        stderr: String::new(),
+    }
+}
+
+fn join_capture(handle: std::thread::ScopedJoinHandle<'_, Capture>) -> Capture {
+    handle.join().unwrap_or_else(|_| empty_capture())
+}
+
 /// 同步版本的体检（调用方负责放到阻塞线程里）
 pub fn check_env_sync() -> EnvReport {
+    let host = Host::current();
+
     // 先把编辑器设置读出来：Godot 实际用哪个 SDK / JDK 就写在这儿
     let settings_files = list_godot_settings();
     let configured_jdk: Vec<String> = settings_files
@@ -202,8 +283,96 @@ pub fn check_env_sync() -> EnvReport {
         .filter_map(|file| file.android_sdk_path.clone())
         .collect();
 
+    // 导出模板
+    let templates_dir = export_templates_dir();
+    let export_templates: Vec<ExportTemplate> = read_dir(&templates_dir)
+        .into_iter()
+        .filter_map(|name| {
+            let dir = templates_dir.join(&name);
+            let version_file = dir.join("version.txt");
+            let version = fs::read_to_string(&version_file).ok()?.trim().to_string();
+            Some(ExportTemplate {
+                version,
+                path: dir.to_string_lossy().to_string(),
+            })
+        })
+        .collect();
+
+    // JDK：候选路径都是纯文件系统操作，先定下来；真正起进程放到后面的并发行里
+    let jdk_home = java_home_candidates(&configured_jdk).into_iter().next();
+    let jdk_release_version = jdk_home.as_ref().and_then(|home| read_jdk_version(home));
+    let jdk_probe_home = if jdk_release_version.is_none() {
+        jdk_home.clone()
+    } else {
+        None
+    };
+
+    // PATH 上的那个 java：Godot 在编辑器设置和 JAVA_HOME 都空的时候会回退到它
+    let path_java_exe = find_on_path(host.java_bin);
+    let mut path_java_home = path_java_exe
+        .as_ref()
+        .and_then(|exe| exe.parent().and_then(|p| p.parent()))
+        .map(|p| p.to_string_lossy().to_string());
+    if let Some(exe) = &path_java_exe {
+        if let Ok(real) = fs::canonicalize(exe) {
+            if let Some(real_home) = real.parent().and_then(|p| p.parent()) {
+                if real_home.join("release").exists() {
+                    path_java_home = Some(real_home.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+
+    // Android SDK 候选（目录扫描，很快）
+    let mut android_infos: Vec<AndroidRoot> = android_sdk_candidates(&configured_sdk)
+        .iter()
+        .map(|dir| android_reduce(dir))
+        .collect();
+
+    // 外部命令（dotnet / git / java / xcode-select）和组件库体积统计互不依赖，
+    // 放进同一个线程作用域并行跑：总耗时取最慢的一项，而不是逐项累加
+    let (
+        dotnet,
+        git_probe,
+        xcode_probe,
+        jdk_probe,
+        path_java_probe,
+        gradle_cached,
+        components_bytes,
+    ) = std::thread::scope(|scope| {
+        let dotnet = scope.spawn(|| run_ok("dotnet", &["--list-sdks"], 8_000));
+        let git = scope.spawn(|| run_ok("git", &["--version"], 6_000));
+        #[cfg(target_os = "macos")]
+        let xcode = Some(scope.spawn(|| run_ok("xcode-select", &["-p"], 5_000)));
+        #[cfg(not(target_os = "macos"))]
+        let xcode = None::<std::thread::ScopedJoinHandle<'_, Capture>>;
+        let jdk_probe = jdk_probe_home.as_ref().map(|home| {
+            let java = Path::new(home)
+                .join("bin")
+                .join(host.java_bin)
+                .to_string_lossy()
+                .to_string();
+            scope.spawn(move || run_ok(&java, &["-version"], 6_000))
+        });
+        let path_java_probe = path_java_exe
+            .as_ref()
+            .map(|_| scope.spawn(move || run_ok(host.java_bin, &["-version"], 8_000)));
+        let gradle_cached = scope.spawn(gradle_cache_distributions);
+        let components_bytes = scope.spawn(|| dir_size(&crate::paths::components_dir()));
+
+        // 全部起完再统一回收，保证它们真的并行
+        (
+            join_capture(dotnet),
+            join_capture(git),
+            xcode.map(join_capture),
+            jdk_probe.map(join_capture),
+            path_java_probe.map(join_capture),
+            gradle_cached.join().unwrap_or_default(),
+            components_bytes.join().unwrap_or(0),
+        )
+    });
+
     // .NET SDK
-    let dotnet = run_ok("dotnet", &["--list-sdks"], 8_000);
     let sdk_lines: Vec<String> = dotnet
         .stdout
         .lines()
@@ -229,61 +398,15 @@ pub fn check_env_sync() -> EnvReport {
             .unwrap_or_else(|| dir.clone())
     });
 
-    // 导出模板
-    let templates_dir = export_templates_dir();
-    let export_templates: Vec<ExportTemplate> = read_dir(&templates_dir)
-        .into_iter()
-        .filter_map(|name| {
-            let dir = templates_dir.join(&name);
-            let version_file = dir.join("version.txt");
-            let version = fs::read_to_string(&version_file).ok()?.trim().to_string();
-            Some(ExportTemplate {
-                version,
-                path: dir.to_string_lossy().to_string(),
-            })
-        })
-        .collect();
-
-    // JDK
-    let jdk_home = java_home_candidates(&configured_jdk).into_iter().next();
-    let mut jdk_version = jdk_home.as_ref().and_then(|home| read_jdk_version(home));
+    // JDK 版本：优先读 release 文件，没有就解析 java -version 输出
+    let mut jdk_version = jdk_release_version;
     if jdk_version.is_none() {
-        if let Some(home) = &jdk_home {
-            let probe = run_ok(
-                &Path::new(home).join("bin").join("java.exe").to_string_lossy(),
-                &["-version"],
-                6_000,
-            );
+        if let Some(probe) = &jdk_probe {
             jdk_version = JAVA_VERSION.captures(&probe.stderr).map(|c| c[1].to_string());
         }
     }
-
-    // PATH 上的那个 java：Godot 在编辑器设置和 JAVA_HOME 都空的时候会回退到它
-    let path_java_exe = find_on_path("java.exe");
-    let mut path_java_home = path_java_exe
-        .as_ref()
-        .and_then(|exe| exe.parent().and_then(|p| p.parent()))
-        .map(|p| p.to_string_lossy().to_string());
-    let mut path_java_version = None;
-    if path_java_exe.is_some() {
-        let probe = run_ok("java", &["-version"], 8_000);
-        path_java_version = JAVA_VERSION.captures(&probe.stderr).map(|c| c[1].to_string());
-        if let Some(exe) = &path_java_exe {
-            if let Ok(real) = fs::canonicalize(exe) {
-                if let Some(real_home) = real.parent().and_then(|p| p.parent()) {
-                    if real_home.join("release").exists() {
-                        path_java_home = Some(real_home.to_string_lossy().to_string());
-                    }
-                }
-            }
-        }
-    }
-
-    // Android SDK：Godot 只认一个根（编辑器设置里那个）
-    let mut android_infos: Vec<AndroidRoot> = android_sdk_candidates(&configured_sdk)
-        .iter()
-        .map(|dir| android_reduce(dir))
-        .collect();
+    let path_java_version = path_java_probe
+        .and_then(|probe| JAVA_VERSION.captures(&probe.stderr).map(|c| c[1].to_string()));
     let best = android_infos
         .iter()
         .max_by_key(|root| android_score(root))
@@ -314,41 +437,60 @@ pub fn check_env_sync() -> EnvReport {
     };
 
     // Git
-    let git_probe = run_ok("git", &["--version"], 6_000);
-    let git_version = GIT_VERSION.captures(&git_probe.stdout).map(|c| c[1].to_string());
+    let git_version = GIT_VERSION
+        .captures(&git_probe.stdout)
+        .map(|c| c[1].to_string());
+
+    // Xcode：只有 macOS 能出 iOS 包；xcode-select -p 指向 Xcode.app 才算装了完整 Xcode
+    #[cfg(target_os = "macos")]
+    let xcode = {
+        let probe = xcode_probe.unwrap_or_else(empty_capture);
+        let path = probe.stdout.trim().to_string();
+        let installed = path.contains("Xcode.app") && Path::new(&path).exists();
+        XcodeReport {
+            installed,
+            path: if path.is_empty() { None } else { Some(path) },
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let xcode = {
+        let _ = xcode_probe;
+        XcodeReport::default()
+    };
 
     // 磁盘
     let local = local_data_dir();
     let free_bytes = fs2::available_space(&local).unwrap_or(0);
 
     // GodotHub 自己管理的组件库
-    let components = components_dir();
-    let managed_jdk = read_dir(&components.join("jdk"))
+    let managed_jdk = read_dir(&jdk_dir())
         .into_iter()
         .filter(|name| !name.starts_with('.'))
         .collect();
-    let managed_gradle = read_dir(&components.join("gradle"))
+    let managed_gradle = read_dir(&gradle_dir())
         .into_iter()
         .filter(|name| !name.starts_with('.'))
         .collect();
-    let managed_android_dir = components.join("android-sdk");
+    let managed_android_dir = android_sdk_dir();
     let managed_android = ManagedAndroid {
         present: managed_android_dir.exists(),
         platform_tools: managed_android_dir
             .join("platform-tools")
-            .join("adb.exe")
+            .join(host.adb_bin)
             .exists(),
         cmdline_tools: managed_android_dir
             .join("cmdline-tools")
             .join("latest")
             .join("bin")
-            .join("sdkmanager.bat")
+            .join(host.sdkmanager_bin)
             .exists(),
         build_tools: read_dir(&managed_android_dir.join("build-tools")),
         platforms: read_dir(&managed_android_dir.join("platforms")),
     };
 
     EnvReport {
+        platform: host.id.to_string(),
+        xcode,
         dotnet: DotnetReport {
             sdk_count: versions.len(),
             versions,
@@ -367,11 +509,12 @@ pub fn check_env_sync() -> EnvReport {
         },
         android_sdk,
         gradle: GradleReport {
-            cached: gradle_cache_distributions(),
+            cached: gradle_cached,
             home_env: env::var("GRADLE_HOME").ok().filter(|v| !v.trim().is_empty()),
-            on_path: find_on_path("gradle.bat")
-                .or_else(|| find_on_path("gradle.exe"))
-                .or_else(|| find_on_path("gradle"))
+            on_path: host
+                .gradle_bins
+                .iter()
+                .find_map(|name| find_on_path(name))
                 .map(|p| p.to_string_lossy().to_string()),
         },
         git: GitReport {
@@ -383,9 +526,11 @@ pub fn check_env_sync() -> EnvReport {
             free_bytes,
         },
         godot_config_dir: godot_config_dir().to_string_lossy().to_string(),
+        home_dir: crate::paths::home_dir().to_string_lossy().to_string(),
+        app_data_dir: crate::paths::app_data_dir().to_string_lossy().to_string(),
         editor_settings: settings_files,
-        components_dir: components.to_string_lossy().to_string(),
-        components_bytes: dir_size(&components),
+        components_dir: crate::paths::components_dir().to_string_lossy().to_string(),
+        components_bytes,
         managed: ManagedComponents {
             jdk: managed_jdk,
             gradle: managed_gradle,

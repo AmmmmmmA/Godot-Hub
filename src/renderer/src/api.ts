@@ -54,6 +54,7 @@ const api: GodotHubApi = {
   projectRefresh: () => call('project_refresh'),
   projectReveal: (id) => call('project_reveal', { id }),
   projectGit: (id) => call('project_git', { id }),
+  projectIcons: (ids) => call('project_icons', { ids }),
 
   catalog: (force) => call('catalog_query', { payload: { force: Boolean(force) } }),
   install: (item) => call('install_start', { item }),

@@ -7,6 +7,7 @@ mod download;
 mod engines;
 mod envcheck;
 mod godot_settings;
+mod host;
 mod i18n;
 mod i18n_table;
 mod install;
@@ -46,6 +47,7 @@ pub fn run() {
                 let locale = i18n::normalize_locale(Some(&system));
                 if let Ok(mut db) = ctx.db.lock() {
                     db.update_settings(&serde_json::json!({ "language": locale }));
+                    db.flush();
                 }
             }
             let language = ctx
@@ -98,6 +100,7 @@ pub fn run() {
             commands::project_remove,
             commands::project_delete,
             commands::project_refresh,
+            commands::project_icons,
             commands::project_reveal,
             commands::project_git,
             commands::catalog_query,
@@ -122,6 +125,23 @@ pub fn run() {
             commands::pick_file,
             commands::open_path,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Godot Hub");
+        .build(tauri::generate_context!())
+        .expect("error while running Godot Hub")
+        .run(|app, event| {
+            // macOS：窗口被隐藏后点 Dock 图标，把主窗口叫回来（其它平台没有这个事件）
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } = event
+            {
+                if !has_visible_windows {
+                    commands::focus_main(app);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (app, event);
+            }
+        });
 }

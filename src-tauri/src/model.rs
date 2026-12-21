@@ -49,7 +49,9 @@ pub struct Project {
     pub tags: Vec<String>,
     pub favorite: bool,
     pub args: Option<String>,
-    pub icon_data_url: Option<String>,
+    /// 图标是否已缓存到磁盘（内容走 project_icons 命令按需读取，不进配置也不随事件广播）
+    #[serde(default)]
+    pub has_icon: bool,
     pub last_opened_at: Option<i64>,
     pub open_count: u32,
     pub missing: bool,
@@ -68,7 +70,7 @@ impl Default for Project {
             tags: Vec::new(),
             favorite: false,
             args: None,
-            icon_data_url: None,
+            has_icon: false,
             last_opened_at: None,
             open_count: 0,
             missing: false,
@@ -245,7 +247,20 @@ pub struct ManagedComponents {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct XcodeReport {
+    pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct EnvReport {
+    /// 当前运行的宿主平台：windows / macos / linux
+    pub platform: String,
+    /// 仅 macOS 有意义：是否装了完整的 Xcode（iOS 导出必需）
+    #[serde(default)]
+    pub xcode: XcodeReport,
     pub dotnet: DotnetReport,
     pub export_templates: Vec<ExportTemplate>,
     pub jdk: JdkReport,
@@ -254,6 +269,9 @@ pub struct EnvReport {
     pub git: GitReport,
     pub disk: DiskReport,
     pub godot_config_dir: String,
+    /// 用户主目录与 Hub 自己的配置目录（界面显示真实路径用，不再写死 %APPDATA%）
+    pub home_dir: String,
+    pub app_data_dir: String,
     pub editor_settings: Vec<GodotSettingFile>,
     pub components_dir: String,
     pub components_bytes: u64,

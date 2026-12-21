@@ -29,6 +29,81 @@ pub fn project_id_for(path: &str) -> String {
     format!("p-{}", &hex[..12])
 }
 
+/// 项目图标缓存目录：数据 URL 按项目 id 落成单独文件，
+/// 不写进 godothub.json，也不随 evt:changed 每次广播
+pub fn icon_cache_dir() -> PathBuf {
+    crate::paths::app_data_dir().join("icons")
+}
+
+/// 只允许字母数字和 `-` 作为文件名，杜绝路径穿越
+fn icon_cache_file(project_id: &str) -> Option<PathBuf> {
+    if project_id.is_empty()
+        || !project_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return None;
+    }
+    Some(icon_cache_dir().join(project_id))
+}
+
+pub fn store_icon_data_url(project_id: &str, data_url: &str) {
+    let Some(file) = icon_cache_file(project_id) else {
+        return;
+    };
+    // 内容没变就不重写，避免每次扫描都刷盘
+    if fs::read_to_string(&file).map(|old| old == data_url).unwrap_or(false) {
+        return;
+    }
+    let _ = fs::create_dir_all(icon_cache_dir());
+    let tmp = file.with_extension("tmp");
+    if fs::write(&tmp, data_url).is_ok() {
+        let _ = fs::rename(&tmp, &file);
+    }
+}
+
+pub fn load_icon_data_url(project_id: &str) -> Option<String> {
+    let file = icon_cache_file(project_id)?;
+    fs::read_to_string(file)
+        .ok()
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+pub fn remove_icon(project_id: &str) {
+    if let Some(file) = icon_cache_file(project_id) {
+        let _ = fs::remove_file(file);
+    }
+}
+
+/// 旧版把图标 data URL 直接存在 godothub.json 的 iconDataUrl 字段里：
+/// 加载时迁移到图标缓存目录并打上 hasIcon 标记，下次 flush 就把大字段从配置里清掉
+pub fn migrate_legacy_icons(raw: Option<&serde_json::Value>, projects: &mut [Project]) -> bool {
+    let Some(list) = raw.and_then(|value| value.as_array()) else {
+        return false;
+    };
+    let mut migrated = false;
+    for item in list {
+        let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(data_url) = item.get("iconDataUrl").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !data_url.starts_with("data:") {
+            continue;
+        }
+        if load_icon_data_url(id).is_none() {
+            store_icon_data_url(id, data_url);
+        }
+        if let Some(project) = projects.iter_mut().find(|project| project.id == id) {
+            project.has_icon = true;
+        }
+        migrated = true;
+    }
+    migrated
+}
+
 fn icon_to_data_url(dir: &Path, icon_path: Option<&str>) -> Option<String> {
     let icon_path = icon_path?;
     let relative = icon_path.strip_prefix("res://").unwrap_or(icon_path);
@@ -73,9 +148,17 @@ pub fn read_project_at(dir: &Path, engines: &[Engine]) -> Option<Project> {
     };
 
     let suggested = pick_engine_for_project(engines, info.version.as_deref(), info.dotnet);
+    let id = project_id_for(&dir.to_string_lossy());
+    let has_icon = match icon_to_data_url(dir, info.icon.as_deref()) {
+        Some(data_url) => {
+            store_icon_data_url(&id, &data_url);
+            true
+        }
+        None => false,
+    };
 
     Some(Project {
-        id: project_id_for(&dir.to_string_lossy()),
+        id,
         path: dir.to_string_lossy().to_string(),
         name,
         engine_id: suggested.map(|e| e.id),
@@ -88,7 +171,7 @@ pub fn read_project_at(dir: &Path, engines: &[Engine]) -> Option<Project> {
         tags: Vec::new(),
         favorite: false,
         args: None,
-        icon_data_url: icon_to_data_url(dir, info.icon.as_deref()),
+        has_icon,
         last_opened_at: None,
         open_count: 0,
         missing: false,
@@ -187,8 +270,8 @@ pub fn refresh_project(project: &Project, engines: &[Engine]) -> Project {
     let mut next = project.clone();
     next.name = reread.name;
     next.detected = reread.detected;
-    if reread.icon_data_url.is_some() {
-        next.icon_data_url = reread.icon_data_url;
+    if reread.has_icon {
+        next.has_icon = true;
     }
     if project.engine_locked != Some(true) {
         next.engine_id = reread.engine_id;

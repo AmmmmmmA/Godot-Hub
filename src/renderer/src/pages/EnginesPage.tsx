@@ -30,7 +30,8 @@ export function EnginesPage(props: Props): JSX.Element {
   )
 
   const chipsFor = (engine: Engine): string[] => {
-    const chips = [t('Windows')]
+    // 已装引擎对应的平台（导出模板按本机平台匹配）
+    const chips = [props.env?.platform === 'macos' ? 'macOS' : t('Windows')]
     const templates = props.env?.exportTemplates ?? []
     if (
       templates.some(
@@ -66,7 +67,7 @@ export function EnginesPage(props: Props): JSX.Element {
           <IconRefresh /> {props.scanning ? t('扫描中…') : t('扫描本机')}
         </button>
         <button className="btn ghost" onClick={props.onAdd}>
-          {t('添加本地 exe')}
+          {props.env?.platform === 'macos' ? t('添加本地 Godot.app') : t('添加本地 exe')}
         </button>
         <div className="spacer" />
         <span className="badge">{t('{count} 个引擎', { count: props.engines.length })}</span>

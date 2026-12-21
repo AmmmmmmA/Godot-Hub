@@ -2,11 +2,16 @@
 
 use crate::i18n::{t, t1};
 use futures_util::StreamExt;
+use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufWriter};
+
+/// 下载写盘缓冲：小块 chunk 先攒在内存里，攒满 512KB 再落一次盘，减少系统调用次数
+const DOWNLOAD_BUFFER_BYTES: usize = 512 * 1024;
 
 fn parse_total_from_range(header: &str) -> u64 {
     header
@@ -81,7 +86,7 @@ pub async fn download_to_file(
             start = 0;
         }
 
-        let mut file = tokio::fs::OpenOptions::new()
+        let file = tokio::fs::OpenOptions::new()
             .create(true)
             .write(true)
             .append(start > 0)
@@ -89,6 +94,7 @@ pub async fn download_to_file(
             .open(dest)
             .await
             .map_err(|error| error.to_string())?;
+        let mut file = BufWriter::with_capacity(DOWNLOAD_BUFFER_BYTES, file);
 
         let mut received = start;
         let mut stream = response.bytes_stream();
@@ -107,6 +113,18 @@ pub async fn download_to_file(
     }
 }
 
+/// 转十六进制用的查表，避免每个字节分配一个 String
+const HEX: &[u8; 16] = b"0123456789abcdef";
+
+fn to_hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        let _ = text.write_char(HEX[(byte >> 4) as usize] as char);
+        let _ = text.write_char(HEX[(byte & 0x0f) as usize] as char);
+    }
+    text
+}
+
 pub async fn sha256_of_file(path: &Path) -> Result<String, String> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<String, String> {
@@ -121,21 +139,23 @@ pub async fn sha256_of_file(path: &Path) -> Result<String, String> {
             }
             hasher.update(&buffer[..read]);
         }
-        Ok(hasher
-            .finalize()
-            .iter()
-            .map(|b| format!("{:02x}", b))
-            .collect::<String>())
+        Ok(to_hex(&hasher.finalize()))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-pub fn http_client() -> reqwest::Client {
+/// 全局复用一个 HTTP Client：连接池、DNS、TLS 会话都能复用，
+/// 不再每次请求都重新建一遍客户端
+static HTTP_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
         .user_agent("GodotHub")
         .timeout(std::time::Duration::from_secs(30 * 60))
         .connect_timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
+});
+
+pub fn http_client() -> &'static reqwest::Client {
+    &HTTP_CLIENT
 }

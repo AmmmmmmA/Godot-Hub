@@ -3,7 +3,7 @@ import type { Locale } from './i18n'
 export type ReleaseChannel = 'stable' | 'beta' | 'rc' | 'dev'
 export type EngineFlavor = 'mono' | 'standard'
 export type Platform = 'windows' | 'linux' | 'macos'
-export type Arch = 'x64' | 'arm64' | 'x86'
+export type Arch = 'x64' | 'arm64' | 'x86' | 'universal'
 
 export interface Engine {
   id: string
@@ -40,7 +40,8 @@ export interface Project {
   favorite: boolean
   /** 每次启动都附带的命令行参数（一行文本，按 shell 规则拆分，引号内空格不切分） */
   args?: string
-  iconDataUrl?: string
+  /** 图标已缓存到磁盘；实际 data URL 由 projectIcons 按需批量拉取，不进列表广播 */
+  hasIcon?: boolean
   lastOpenedAt?: number
   openCount: number
   missing: boolean
@@ -53,6 +54,7 @@ export interface GitInfo {
   remote?: string
 }
 
+/** 用户意图：设置页里能改、会被持久化到 godothub.json 的偏好。现场状态（目录是否存在、占多少空间）不放这里，放 EnvReport */
 export interface Settings {
   projectRoots: string[]
   extraEngineRoots: string[]
@@ -84,7 +86,15 @@ export interface GodotSettingFile {
   javaSdkExists?: boolean
 }
 
+/** 现场事实：env_check 实测出来的环境快照（只读、不落盘）。设置页用它展示当前组件库占用，但写入仍只走 Settings */
 export interface EnvReport {
+  /** 当前运行的宿主平台：windows / macos / linux */
+  platform: Platform
+  /** 仅 macOS 有意义：是否装了完整 Xcode（iOS 导出必需） */
+  xcode?: { installed: boolean; path?: string }
+  /** 用户主目录与 Hub 配置目录：界面显示真实路径，不再写死 %APPDATA% */
+  homeDir: string
+  appDataDir: string
   dotnet: { sdkCount: number; versions: string[]; path?: string }
   exportTemplates: ExportTemplate[]
   jdk: {
@@ -165,7 +175,7 @@ export interface CatalogItem {
   mirrors?: string[]
   sizeBytes: number
   checksum?: { algo: 'sha256' | 'sha1'; value: string }
-  strategy: 'unzip' | 'tpz-to-godot' | 'dotnet-script'
+  strategy: 'unzip' | 'untar' | 'tpz-to-godot' | 'dotnet-script'
   requires?: string[]
   publishedAt?: string
 }

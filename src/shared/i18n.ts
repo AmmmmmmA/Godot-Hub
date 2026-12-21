@@ -173,6 +173,7 @@ const EN: Record<string, string> = {
   '下载引擎': 'Download engine',
   '扫描本机': 'Scan this PC',
   '添加本地 exe': 'Add local .exe',
+  '添加本地 Godot.app': 'Add local Godot.app',
   '{count} 个引擎': '{count} engine|{count} engines',
   '引擎库是空的': 'No engines yet',
   '先扫描本机已有的 Godot，或从官方下载一个新版本。':
@@ -331,6 +332,8 @@ const EN: Record<string, string> = {
   '暂不支持的组件类型：{kind}': 'Unsupported component kind: {kind}',
   '下载失败：HTTP {status}': 'Download failed: HTTP {status}',
   '下载失败：空响应体': 'Download failed: empty response body',
+  '下载请求失败：{error}': 'Download request failed: {error}',
+  '配置库不可用': 'Config store unavailable',
   '无法打开压缩包': 'Cannot open the archive',
   '读取压缩项失败': 'Failed to read an archive entry',
   '所有组件源均不可用（检查网络或代理）': 'All component sources failed (check network or proxy)',
@@ -472,6 +475,11 @@ const EN: Record<string, string> = {
     'APK / AAB — needs JDK 17 + Android SDK + export templates',
   'IPA，需要 macOS 与 Xcode，Windows 上无法出包':
     'IPA — needs macOS and Xcode; cannot be built on Windows',
+  '.app / .dmg / .pck，没有平台专属组件，只要有导出模板':
+    '.app / .dmg / .pck — no platform-specific components, only export templates',
+  'IPA，需要 Xcode；导出模板与其它平台共用，Xcode 需从 App Store 手动安装':
+    'IPA — needs Xcode; export templates are shared with other platforms, and Xcode must be installed from the App Store',
+  'Xcode 需从 App Store 手动安装': 'Xcode must be installed manually from the App Store',
   'HTML5，没有平台专属组件，只要有导出模板': 'HTML5 — no platform-specific components, only export templates',
   '全平台共用：导出模板': 'Shared by all platforms: export templates',
   '套': 'sets',
@@ -519,8 +527,8 @@ const EN: Record<string, string> = {
     'No platform-tools in the list; check the network or retry later',
   '目标 API': 'target API',
   'build-tools · 添加版本': 'build-tools · add version',
-  '下载会装进 Hub 组件库（{dir}\\android-sdk）；装完想让 Godot 用上，需要在下面把它设为使用的根':
-    'Downloads land in the Hub library ({dir}\\android-sdk); to have Godot use them, set that root below',
+  '下载会装进 Hub 组件库（{dir}{sep}android-sdk）；装完想让 Godot 用上，需要在下面把它设为使用的根':
+    'Downloads land in the Hub library ({dir}{sep}android-sdk); to have Godot use them, set that root below',
   'platforms · 添加版本': 'platforms · add version',
   '装哪个 API 级别取决于项目 targetSdk，Godot 4 默认对着 android-34 附近的版本':
     'Which API level you need depends on the project targetSdk; Godot 4 defaults to around android-34',
@@ -553,6 +561,16 @@ const EN: Record<string, string> = {
   '需与引擎版本一致': 'must match the engine version',
   'macOS 机器上装同版本引擎的导出模板即可，模板包里已包含 iOS 目标':
     'Install the matching export templates with the same engine version on macOS; the package already includes the iOS target',
+  'Xcode 已就绪': 'Xcode ready',
+  '缺 Xcode': 'Xcode missing',
+  '需要安装': 'needs install',
+  '{path} · iOS 出包由 Xcode 完成': '{path} · iOS builds are produced by Xcode',
+  '请从 App Store 安装 Xcode 并首次打开完成组件安装':
+    'Install Xcode from the App Store and open it once to finish installing its components',
+  '装同版本引擎的导出模板即可，模板包里已包含 iOS 目标':
+    'Install the export templates matching the engine version; the package already includes the iOS target',
+  'iOS 出包依赖 Xcode：Xcode 需从 App Store 手动安装；导出模板与其它平台共用，缺哪套就在上面的提示条里补。':
+    'iOS builds rely on Xcode: install Xcode manually from the App Store; export templates are shared with other platforms and can be added from the notice above.',
   '签名证书 / 描述文件': 'Signing certificate / provisioning profile',
   'Apple 开发者账号': 'Apple developer account',
   '真机 / 上架': 'device / App Store',

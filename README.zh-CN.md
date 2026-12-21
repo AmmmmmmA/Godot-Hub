@@ -1,7 +1,8 @@
 # Godot Hub
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)](#系统要求)
+[![CI](https://github.com/AmmmmmmA/Godot-Hub/actions/workflows/ci.yml/badge.svg)](https://github.com/AmmmmmmA/Godot-Hub/actions/workflows/ci.yml)
+[![Platform: Windows x64 · macOS](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-lightgrey.svg)](#系统要求)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg)](https://tauri.app/)
 [![Version](https://img.shields.io/badge/version-0.1.0-orange.svg)](../../releases)
 
@@ -17,13 +18,13 @@ Godot 官方没有 hub。引擎最后都散在 `Downloads`、`D:\Godot`、`Progr
 
 | 模块 | 说明 |
 | --- | --- |
-| **引擎库** | 扫描引擎安装库、`Downloads`、`Desktop`、`Documents`、`Program Files` 以及各磁盘根下的 `Godot` 目录；用 `_console.exe --version` 探测真实版本 / 通道 / 是否 mono；支持手动添加 exe、设为默认、打开目录、移出列表 |
+| **引擎库** | 扫描引擎安装库、`Downloads`、`Desktop`、`Documents`、`Program Files` 以及各磁盘根下的 `Godot` 目录（macOS 扫描引擎库、`/Applications`、`~/Applications`、`Downloads`、`Desktop`、`Documents`，识别 `Godot.app` 包）；用 `_console.exe --version` 探测真实版本 / 通道 / 是否 mono（macOS 直接跑包内 `Godot` 二进制）；支持手动添加 exe / `Godot.app`、设为默认、打开目录、移出列表 |
 | **项目库** | 垂直行列表，和 Unity Hub 同一套心智：点整行打开详情抽屉，行尾 `•••` 菜单收纳其余动作（打开详情 / 在资源管理器中显示 / 启动参数 / 从列表移除 / 删除到回收站）。支持拖入或选择 `project.godot`、按根目录递归扫描（跳过 `.godot` / `.git` / `node_modules`）、按名称 / 路径 / 版本 / 标签搜索、标签、Git 分支与脏标记、目录缺失检测、`icon.svg` 渲染成封面 |
 | **启动器** | 编辑器 / 运行 / 调试三种模式，版本不匹配二次确认，实时日志面板（stdout / stderr），进程树终止，同项目禁止双开 |
 | **启动参数** | 每个项目可单独配置命令行参数，三种启动方式都会追加在模式开关之后；按 shell 规则拆分且保留 Windows 路径反斜杠，引号未闭合会拒绝保存，保存前可预览完整 argv |
-| **工具链（分平台）** | Windows / Android / iOS / Web 四个页签，只报本平台专属缺失；Godot 编辑器设置按引擎版本逐条列出，支持行级写回 Android SDK 与 JDK 路径；工具栏一个按钮补齐当前页签缺的组件 |
+| **工具链（分平台）** | Windows / macOS / Android / iOS / Web 页签（macOS 宿主才显示 macOS 导出页签，iOS 页签在 macOS 上如实显示 Xcode 是否就绪），只报本平台专属缺失；Godot 编辑器设置按引擎版本逐条列出，支持行级写回 Android SDK 与 JDK 路径；工具栏一个按钮补齐当前页签缺的组件 |
 | **模块管理** | 引擎行显示已装模块 chips（Windows / 导出模板 / Android / Gradle / .NET），「管理模块」弹窗按平台 / 工具链分组，逐项列出下载大小与磁盘占用，底部一键把缺的组件入队 |
-| **组件下载** | JDK 17（Adoptium）、Android SDK（`cmdline-tools` / `platform-tools` / `build-tools` / `platform`，走 `repository2-3.xml` 直下并预写 license）、Gradle，默认落到 `%LOCALAPPDATA%\GodotHub\components`，可改到任意盘 |
+| **组件下载** | JDK 17（Adoptium）、Android SDK（`cmdline-tools` / `platform-tools` / `build-tools` / `platform`，走 `repository2-3.xml` 直下并预写 license）、Gradle，默认落到 `%LOCALAPPDATA%\GodotHub\components`（macOS 为 `~/Library/Application Support/GodotHub/components`），可改到任意目录 |
 | **下载队列** | 并发上限 2，排队 / 下载中 / 校验 / 解压 / 完成 / 失败全阶段可见，支持暂停（字节冻结）、继续（`Range` 续传）、取消、失败重试 |
 | **环境体检** | .NET SDK、JDK、Android SDK（只认一个生效根，其它根标为「Godot 不会用」）、导出模板、Gradle wrapper 缓存、Git、磁盘空间；结果缓存 30 秒，切页签不会反复扫盘 |
 | **新建项目** | 选引擎版本 + 模板（空白 / 2D / 3D）+ 渲染方式（Forward+ / Mobile / Compatibility，3.x 为 GLES3 / GLES2）+ 是否 C#；生成 `project.godot`、`.gitignore`、可选 `scenes/main.tscn`，自动入库并打开详情 |
@@ -54,11 +55,12 @@ godot --path D:\GodotProjects\MyGame     --headless --main-pack "D:\build\game.p
 ## 系统要求
 
 - Windows 10 / 11，x64
+- macOS 10.15+（Apple Silicon 与 Intel 通用）
 - 从源码运行需要 Node.js 20+ 与 npm
 
 ## 下载
 
-安装包（NSIS + 便携版）发布在 [Releases](../../releases) 页面。构建产物未签名，首次运行 Windows SmartScreen 会提示，「更多信息 → 仍要运行」即可。
+安装包（Windows NSIS + 便携版，macOS `.app` / `.dmg`）发布在 [Releases](../../releases) 页面。构建产物未签名，Windows 首次运行 SmartScreen 会提示「更多信息 → 仍要运行」；macOS 首次打开需右键「打开」或在「系统设置 → 隐私与安全性」里放行。
 
 ## 从源码运行
 
@@ -69,7 +71,7 @@ npm install
 npm run dev        # Tauri 开发窗口 + Vite HMR（:5173）
 npm run dev:web    # 只在浏览器里预览界面（没有原生 API）
 npm run typecheck  # tsc --noEmit
-npm run build      # 生成 NSIS 安装包 + 便携 exe（src-tauri/target/release）
+npm run build      # 按当前系统打包：Windows 为 NSIS 安装包 + 便携 exe，macOS 为 .app + .dmg
 ```
 
 可选：运行前设置 `GITHUB_TOKEN` 可以抬高 GitHub API 的限流阈值。不设置也能用，清单会走官方归档页（这本来就是默认主源），文件大小显示为「下载后确认」。
@@ -87,21 +89,38 @@ npx tauri build --debug  # 同一条流水线，debug 配置，便于快速自�
 
 Rust 走 MSVC 链接，所以需要 `rustup default stable-x86_64-pc-windows-msvc` 和可用的 `link.exe`。首次编译要几分钟，之后只重编 `src-tauri/src`。
 
+## macOS 打包注意
+
+macOS 的打包目标在 `src-tauri/tauri.macos.conf.json`（Tauri 会按平台自动合并）：`targets` 为 `app` + `dmg`，图标带 `icons/icon.icns`，最低系统版本 10.15。
+
+```bash
+xcode-select --install   # 需要 Command Line Tools 提供的 clang 与系统框架
+npm run build            # .app + .dmg，产物在 src-tauri/target/release/bundle/
+```
+
+- 引擎统一是 `macos.universal.zip` / `mono_macos.universal.zip`，装好后是 `Godot.app`；Hub 自己管理 `Contents/MacOS/Godot` 的路径、权限位（解压丢了 `+x` 会自动补回）与进程树终止（`pkill -P` + `kill`）。
+- JDK 17 取 Adoptium 的 `.tar.gz`（Apple Silicon 为 `aarch64`，Intel 为 `x64`），解压后自动定位到 `Contents/Home`，`JAVA_HOME` 指向它。
+- Android SDK 按 `host-os=macosx` 过滤，组件库里的 `adb` / `sdkmanager` / `gradle` 均可直接执行。
+- 数据目录遵循 macOS 惯例（见下表）；托盘左键弹菜单、点 Dock 图标可把隐藏的主窗口叫回来。
+- `.dmg` 只能在 macOS 上打；在 Windows 上只能对 macOS 目标做语法层面的检查，不能交叉打包。
+- 不想本地装 Mac 环境时，可以使用 GitHub Actions：CI 在 Windows 与 macOS 上跑类型检查、`cargo check` 与前端构建；推送 `v*` 标签会触发 `release.yml`，在 macOS runner 上构建通用二进制（Apple Silicon + Intel）`.dmg`，连同 Windows NSIS 安装包一起挂到 Release 草稿。
+
 ## 数据位置
 
-| 内容 | 路径 |
-| --- | --- |
-| 配置与索引 | `%APPDATA%\GodotHub\godothub.json` |
-| 清单与下载缓存 | `%APPDATA%\GodotHub\store\` |
-| 引擎安装库 | `%LOCALAPPDATA%\GodotHub\engines\<slug>\` |
-| 组件库 | 默认 `%LOCALAPPDATA%\GodotHub\components\`，可在设置页改盘（`settings.componentsRoot`） |
-| 导出模板 | `%APPDATA%\Godot\export_templates\<version>\`（Godot 自身硬编码） |
+| 内容 | Windows | macOS |
+| --- | --- | --- |
+| 配置与索引 | `%APPDATA%\GodotHub\godothub.json` | `~/Library/Application Support/GodotHub/godothub.json` |
+| 清单与下载缓存 | `%APPDATA%\GodotHub\store\` | `~/Library/Application Support/GodotHub/store/` |
+| 引擎安装库 | `%LOCALAPPDATA%\GodotHub\engines\<slug>\` | `~/Library/Application Support/GodotHub/engines\<slug>/` |
+| 组件库 | 默认 `%LOCALAPPDATA%\GodotHub\components\`，可在设置页改（`settings.componentsRoot`） | 默认 `~/Library/Application Support/GodotHub/components/`，可在设置页改 |
+| 导出模板 / 编辑器设置 | `%APPDATA%\Godot\export_templates\<version>\` | `~/Library/Application Support/Godot/export_templates/<version>/` |
 
 不会往你的项目目录里写任何东西。
 
 ## 已知限制
 
-- 目前只处理 Windows x64 的启动与路径；Linux / macOS 的引擎条目可登记，但启动参数未适配。
+- Windows x64 与 macOS 已适配；Linux 暂未适配（引擎条目可登记，启动参数与路径未做专门适配）。
+- macOS 安装包需要在一台 Mac 或 CI 的 macOS runner 上构建（仓库已配置 `release.yml`），不能在 Windows 上交叉打 `.dmg`。
 - 构建产物未签名，SmartScreen 与部分杀软会拦截。
 - 还没有应用内自动更新，新版本需要到 Releases 下载覆盖安装。
 - 编辑器设置多套备份 / 切换、自定义模板、项目分组排序尚未实现。

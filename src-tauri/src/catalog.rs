@@ -2,6 +2,7 @@
 //! 数据源与兜底顺序和 Electron 版保持一致。
 
 use crate::download::http_client;
+use crate::host::Host;
 use crate::i18n::{t, t1, t_params};
 use crate::model::{CatalogItem, Checksum};
 use crate::parsers::{compare_version, parse_godot_asset_name};
@@ -9,6 +10,7 @@ use crate::paths::cache_dir;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 
 const RELEASES_API: &str = "https://api.github.com/repos/godotengine/godot-builds/releases?per_page=15";
@@ -16,13 +18,14 @@ const ARCHIVE_PAGE: &str = "https://godotengine.org/download/archive/";
 const DOWNLOADS_REDIRECT: &str = "https://downloads.godotengine.org/";
 const RELEASES_ATOM: &str = "https://github.com/godotengine/godot-builds/releases.atom";
 const GODOT_CACHE_TTL_MS: i64 = 6 * 60 * 60 * 1000;
-const CACHE_VERSION: u32 = 4;
+const CACHE_VERSION: u32 = 5;
 
-const ADOTIUM_API: &str =
-    "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse";
 const ANDROID_INDEX: &str = "https://dl.google.com/android/repository/repository2-3.xml";
 const ANDROID_BASE: &str = "https://dl.google.com/android/repository/";
 const GRADLE_VERSION: &str = "8.10";
+
+// ── 当前主机平台对应的下载命名 ─────────────────────────────
+// 全部集中在 host::Host（见 host.rs），这里不再散落 cfg 分支。
 
 static ARCHIVE_TAG: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"/download/archive/([0-9][\w.-]*?)(?:["'#?])"#).unwrap());
@@ -30,6 +33,8 @@ static VERSION_TAG: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^(\d+\.\d+(?:\.\d+)?)-(stable|rc\d*|beta\d*|dev\d*|alpha\d*)$").unwrap()
 });
 static ATOM_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r#"releases/tag/([^"'<>]+)"#).unwrap());
+static ATOM_STABLE_TAG: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(\d+\.\d+(?:\.\d+)?)-stable$").unwrap());
 static ANDROID_PACKAGE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?s)<remotePackage[^>]*path="[^"]+"[\s\S]*?</remotePackage>"#).unwrap()
 });
@@ -43,6 +48,19 @@ static ANDROID_SIZE: Lazy<Regex> = Lazy::new(|| Regex::new(r"<size>(\d+)<").unwr
 static ANDROID_CHECKSUM: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"<checksum[^>]*type="(sha1|sha256)"[^>]*>([0-9a-fA-F]+)<"#).unwrap()
 });
+
+/// 按正则从文本里抓第一组捕获并保序去重
+fn unique_tags(text: &str, pattern: &Regex) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut tags: Vec<String> = Vec::new();
+    for caps in pattern.captures_iter(text) {
+        let tag = caps[1].to_string();
+        if seen.insert(tag.clone()) {
+            tags.push(tag);
+        }
+    }
+    tags
+}
 
 fn cache_file(name: &str) -> std::path::PathBuf {
     cache_dir().join(name)
@@ -92,35 +110,34 @@ fn write_godot_cache(items: &[CatalogItem]) {
 }
 
 fn dedupe(items: Vec<CatalogItem>) -> Vec<CatalogItem> {
-    let mut result: Vec<CatalogItem> = Vec::new();
-    for item in items {
-        let key = format!(
+    fn dedupe_key(item: &CatalogItem) -> String {
+        format!(
             "{}:{}:{}:{}:{}:{}",
             item.kind,
             item.version,
-            item.channel.clone().unwrap_or_default(),
-            item.flavor.clone().unwrap_or_default(),
-            item.platform.clone().unwrap_or_default(),
-            item.arch.clone().unwrap_or_default()
-        );
-        match result.iter_mut().find(|existing| {
-            format!(
-                "{}:{}:{}:{}:{}:{}",
-                existing.kind,
-                existing.version,
-                existing.channel.clone().unwrap_or_default(),
-                existing.flavor.clone().unwrap_or_default(),
-                existing.platform.clone().unwrap_or_default(),
-                existing.arch.clone().unwrap_or_default()
-            ) == key
-        }) {
-            Some(existing) => {
+            item.channel.as_deref().unwrap_or_default(),
+            item.flavor.as_deref().unwrap_or_default(),
+            item.platform.as_deref().unwrap_or_default(),
+            item.arch.as_deref().unwrap_or_default()
+        )
+    }
+
+    // 哈希表索引，O(n)；原来每个条目都和已保留列表逐项拼 key 比较，是 O(n²) 且反复分配
+    let mut index: HashMap<String, usize> = HashMap::with_capacity(items.len());
+    let mut result: Vec<CatalogItem> = Vec::with_capacity(items.len());
+    for item in items {
+        let key = dedupe_key(&item);
+        match index.get(&key) {
+            Some(&position) => {
                 // 同一版本同一变体可能同时有 .zip 与 .exe.zip，优先保留带 checksum 的那条
-                if existing.checksum.is_none() && item.checksum.is_some() {
-                    *existing = item;
+                if result[position].checksum.is_none() && item.checksum.is_some() {
+                    result[position] = item;
                 }
             }
-            None => result.push(item),
+            None => {
+                index.insert(key, result.len());
+                result.push(item);
+            }
         }
     }
     result
@@ -177,15 +194,12 @@ async fn fetch_archive_catalog(client: &reqwest::Client) -> Result<Vec<CatalogIt
         return Err(t1("归档页 {status}", "status", response.status().as_u16()));
     }
     let html = response.text().await.map_err(|e| e.to_string())?;
+    let tags = unique_tags(&html, &ARCHIVE_TAG);
 
-    let mut tags: Vec<String> = Vec::new();
-    for caps in ARCHIVE_TAG.captures_iter(&html) {
-        let tag = caps[1].to_string();
-        if !tags.contains(&tag) {
-            tags.push(tag);
-        }
-    }
-
+    let host = Host::current();
+    let (std_slug, mono_slug) = host.engine_slugs;
+    let platform = host.id;
+    let arch = host.engine_arch;
     let mut items: Vec<CatalogItem> = Vec::new();
     for tag in tags {
         let Some(caps) = VERSION_TAG.captures(&tag) else {
@@ -210,23 +224,23 @@ async fn fetch_archive_catalog(client: &reqwest::Client) -> Result<Vec<CatalogIt
         };
 
         for flavor in ["mono", "standard"] {
-            let engine_slug = if flavor == "mono" {
-                "mono_win64.zip"
-            } else {
-                "win64.exe.zip"
-            };
+            let engine_slug = if flavor == "mono" { mono_slug } else { std_slug };
             items.push(CatalogItem {
-                id: format!("godot:{}:{}:{}:windows:x64", version, flavor_tag, flavor),
+                id: format!("godot:{}:{}:{}:{}:{}", version, flavor_tag, flavor, platform, arch),
                 kind: "engine".into(),
-                label: format!("Godot {} {} windows/x64{}", version, flavor, suffix),
+                label: format!("Godot {} {} {}/{}{}", version, flavor, platform, arch, suffix),
                 version: version.clone(),
                 channel: Some(channel.clone()),
                 flavor: Some(flavor.to_string()),
-                platform: Some("windows".into()),
-                arch: Some("x64".into()),
+                platform: Some(platform.into()),
+                arch: Some(arch.into()),
                 url: format!(
-                    "{}?version={}&flavor={}&slug={}&platform=windows.64",
-                    DOWNLOADS_REDIRECT, version, flavor_tag, engine_slug
+                    "{}?version={}&flavor={}&slug={}&platform={}",
+                    DOWNLOADS_REDIRECT,
+                    version,
+                    flavor_tag,
+                    engine_slug,
+                    host.engine_platform_param
                 ),
                 mirrors: None,
                 size_bytes: 0,
@@ -280,30 +294,50 @@ async fn fetch_archive_catalog(client: &reqwest::Client) -> Result<Vec<CatalogIt
     Ok(items)
 }
 
+/// 从下载页跳转链接里取出 slug 参数
+fn download_slug(url: &str) -> Option<&str> {
+    url.split("slug=")
+        .nth(1)
+        .and_then(|rest| rest.split('&').next())
+        .filter(|slug| !slug.is_empty())
+}
+
+/// releases API 返回的资产摘要，按名字索引前先分组，避免逐条目全表扫描
 async fn enrich_from_release_assets(
     client: &reqwest::Client,
-    items: Vec<CatalogItem>,
+    items: &[CatalogItem],
 ) -> Result<Vec<CatalogItem>, String> {
     let assets = github_assets(client).await?;
+
+    // 清单里出现的 slug 只有少数几种（标准/mono/模板），先按 slug 分桶：O(资产数 × slug 数)
+    let slugs: HashSet<&str> = items
+        .iter()
+        .filter(|item| item.url.starts_with(DOWNLOADS_REDIRECT))
+        .filter_map(|item| download_slug(&item.url))
+        .collect();
+    let mut buckets: HashMap<&str, Vec<&(String, String, u64, Option<String>)>> = HashMap::new();
+    for slug in &slugs {
+        let matched: Vec<_> = assets
+            .iter()
+            .filter(|(name, ..)| name.ends_with(slug))
+            .collect();
+        buckets.insert(slug, matched);
+    }
+
     Ok(items
-        .into_iter()
+        .iter()
         .map(|item| {
-            if !item.url.starts_with(DOWNLOADS_REDIRECT) {
-                return item;
-            }
-            let slug = item
+            let Some(slug) = item
                 .url
-                .split("slug=")
-                .nth(1)
-                .and_then(|rest| rest.split('&').next())
-                .unwrap_or("")
-                .to_string();
-            if slug.is_empty() {
-                return item;
-            }
-            let hit = assets
-                .iter()
-                .find(|(name, _, _, _)| name.ends_with(&slug) && name.contains(&item.version));
+                .starts_with(DOWNLOADS_REDIRECT)
+                .then(|| download_slug(&item.url))
+                .flatten()
+            else {
+                return item.clone();
+            };
+            let hit = buckets
+                .get(slug)
+                .and_then(|list| list.iter().find(|(name, ..)| name.contains(&item.version)));
             match hit {
                 Some((_, published, size, digest)) => CatalogItem {
                     size_bytes: *size,
@@ -312,13 +346,16 @@ async fn enrich_from_release_assets(
                     } else {
                         Some(published.clone())
                     },
-                    checksum: digest.as_ref().map(|value| Checksum {
-                        algo: "sha256".into(),
-                        value: value.clone(),
-                    }).or(item.checksum),
-                    ..item
+                    checksum: digest
+                        .as_ref()
+                        .map(|value| Checksum {
+                            algo: "sha256".into(),
+                            value: value.clone(),
+                        })
+                        .or_else(|| item.checksum.clone()),
+                    ..item.clone()
                 },
-                None => item,
+                None => item.clone(),
             }
         })
         .collect())
@@ -334,21 +371,14 @@ async fn fetch_atom_catalog(client: &reqwest::Client) -> Result<Vec<CatalogItem>
         return Err(t1("Atom 订阅 {status}", "status", response.status().as_u16()));
     }
     let xml = response.text().await.map_err(|e| e.to_string())?;
+    let tags = unique_tags(&xml, &ATOM_TAG);
 
-    let mut tags: Vec<String> = Vec::new();
-    for caps in ATOM_TAG.captures_iter(&xml) {
-        let tag = caps[1].to_string();
-        if !tags.contains(&tag) {
-            tags.push(tag);
-        }
-    }
-
+    let host = Host::current();
+    let platform = host.id;
+    let arch = host.engine_arch;
     let mut items: Vec<CatalogItem> = Vec::new();
     for tag in tags {
-        let Some(caps) = Regex::new(r"^(\d+\.\d+(?:\.\d+)?)-stable$")
-            .unwrap()
-            .captures(&tag)
-        else {
+        let Some(caps) = ATOM_STABLE_TAG.captures(&tag) else {
             continue;
         };
         let version = caps[1].to_string();
@@ -359,21 +389,15 @@ async fn fetch_atom_catalog(client: &reqwest::Client) -> Result<Vec<CatalogItem>
                 tag_name
             );
             items.push(CatalogItem {
-                id: format!("godot:{}:stable:{}:windows:x64", version, flavor),
+                id: format!("godot:{}:stable:{}:{}:{}", version, flavor, platform, arch),
                 kind: "engine".into(),
-                label: format!("Godot {} {} windows/x64", version, flavor),
+                label: format!("Godot {} {} {}/{}", version, flavor, platform, arch),
                 version: version.clone(),
                 channel: Some("stable".into()),
                 flavor: Some(flavor.to_string()),
-                platform: Some("windows".into()),
-                arch: Some("x64".into()),
-                url: format!(
-                    "{}/Godot_v{}_{}win64.{}",
-                    base,
-                    tag_name,
-                    if flavor == "mono" { "mono_" } else { "" },
-                    if flavor == "mono" { "zip" } else { "exe.zip" }
-                ),
+                platform: Some(platform.into()),
+                arch: Some(arch.into()),
+                url: format!("{}/{}", base, host.release_engine_asset(&tag_name, flavor)),
                 mirrors: None,
                 size_bytes: 0,
                 checksum: None,
@@ -498,6 +522,8 @@ fn map_releases(releases: &Value) -> Vec<CatalogItem> {
 
             let platform = parsed.platform.clone().unwrap_or_else(|| "windows".into());
             let arch = match parsed.arch.as_deref() {
+                // macOS 官方只有通用二进制，保留 universal 才能和安装后的引擎 id 对上
+                Some("universal") if platform == "macos" => "universal".to_string(),
                 Some("universal") => "x64".to_string(),
                 Some(value) => value.to_string(),
                 None => "x64".into(),
@@ -551,9 +577,10 @@ pub async fn fetch_godot(force: bool) -> Result<Vec<CatalogItem>, String> {
 
     let client = http_client();
 
-    if let Ok(archive) = fetch_archive_catalog(&client).await {
+    if let Ok(archive) = fetch_archive_catalog(client).await {
         if !archive.is_empty() {
-            let enriched = enrich_from_release_assets(&client, archive.clone())
+            // 先按引用补体积/校验值，成功直接用新列表，失败回退原列表，避免整包多余克隆
+            let enriched = enrich_from_release_assets(client, &archive)
                 .await
                 .unwrap_or(archive);
             write_godot_cache(&enriched);
@@ -570,8 +597,8 @@ pub async fn fetch_godot(force: bool) -> Result<Vec<CatalogItem>, String> {
     match request.send().await {
         Ok(response) if response.status().is_success() => {
             let body: Value = response.json().await.map_err(|e| e.to_string())?;
-            let items = dedupe(map_releases(&body));
-            sort_by_version_desc(&mut items.clone());
+            let mut items = dedupe(map_releases(&body));
+            sort_by_version_desc(&mut items);
             write_godot_cache(&items);
             Ok(items)
         }
@@ -579,7 +606,7 @@ pub async fn fetch_godot(force: bool) -> Result<Vec<CatalogItem>, String> {
             if let Some((_, items)) = cached {
                 return Ok(items);
             }
-            if let Ok(atom) = fetch_atom_catalog(&client).await {
+            if let Ok(atom) = fetch_atom_catalog(client).await {
                 if !atom.is_empty() {
                     return Ok(atom);
                 }
@@ -594,7 +621,7 @@ pub async fn fetch_godot(force: bool) -> Result<Vec<CatalogItem>, String> {
             if let Some((_, items)) = cached {
                 return Ok(items);
             }
-            if let Ok(atom) = fetch_atom_catalog(&client).await {
+            if let Ok(atom) = fetch_atom_catalog(client).await {
                 if !atom.is_empty() {
                     return Ok(atom);
                 }
@@ -624,8 +651,9 @@ pub async fn fetch_jdk(force: bool) -> Result<Vec<CatalogItem>, String> {
         }
     }
 
+    let host = Host::current();
     let response = http_client()
-        .get(ADOTIUM_API)
+        .get(host.adoptium_api())
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -651,15 +679,17 @@ pub async fn fetch_jdk(force: bool) -> Result<Vec<CatalogItem>, String> {
         .unwrap_or("17")
         .to_string();
 
+    let jdk_arch = host.jdk_arch;
+    let jdk_is_tar = link.to_lowercase().ends_with(".tar.gz");
     let items = vec![CatalogItem {
-        id: format!("jdk:temurin:{}:x64", version),
+        id: format!("jdk:temurin:{}:{}", version, jdk_arch),
         kind: "jdk".into(),
         label: format!("Eclipse Temurin JDK {}", version),
         version,
         channel: None,
         flavor: None,
-        platform: Some("windows".into()),
-        arch: Some("x64".into()),
+        platform: Some(host.id.into()),
+        arch: Some(jdk_arch.into()),
         url: link,
         mirrors: None,
         size_bytes: package.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
@@ -670,7 +700,11 @@ pub async fn fetch_jdk(force: bool) -> Result<Vec<CatalogItem>, String> {
                 algo: "sha256".into(),
                 value: value.to_string(),
             }),
-        strategy: "unzip".into(),
+        strategy: if jdk_is_tar {
+            "untar".into()
+        } else {
+            "unzip".into()
+        },
         requires: None,
         published_at: None,
     }];
@@ -686,6 +720,7 @@ pub async fn fetch_jdk(force: bool) -> Result<Vec<CatalogItem>, String> {
 // ── Android SDK ───────────────────────────────────────────
 
 pub fn parse_android_packages(xml: &str) -> Vec<CatalogItem> {
+    let host = Host::current();
     let mut result: Vec<CatalogItem> = Vec::new();
 
     for block in ANDROID_PACKAGE.captures_iter(xml) {
@@ -700,10 +735,13 @@ pub fn parse_android_packages(xml: &str) -> Vec<CatalogItem> {
 
         for archive in ANDROID_ARCHIVE.captures_iter(text) {
             let archive_text = &archive[0];
-            if let Some(host) = ANDROID_HOST_OS.captures(archive_text).map(|c| c[1].to_string()) {
-                if host != "windows" {
-                    continue;
-                }
+            // 只保留当前宿主系统的归档；没有 <host-os> 的视为通用包
+            let host_matches = match ANDROID_HOST_OS.captures(archive_text) {
+                Some(caps) => &caps[1] == host.android_host_os,
+                None => true,
+            };
+            if !host_matches {
+                continue;
             }
             let Some(url) = ANDROID_URL.captures(archive_text).map(|c| c[1].to_string()) else {
                 continue;
@@ -734,8 +772,8 @@ pub fn parse_android_packages(xml: &str) -> Vec<CatalogItem> {
                 version,
                 channel: None,
                 flavor: None,
-                platform: Some("windows".into()),
-                arch: Some("x64".into()),
+                platform: Some(host.id.into()),
+                arch: Some(host.engine_arch.into()),
                 url: if url.starts_with("http") {
                     url
                 } else {
@@ -803,9 +841,10 @@ pub async fn fetch_android(force: bool) -> Result<Vec<CatalogItem>, String> {
     let xml = load_android_index(force).await?;
     let packages = parse_android_packages(&xml);
 
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(ANDROID_REQUIRED.len());
     for wanted in ANDROID_REQUIRED {
-        let mut hit = packages.iter().find(|item| item.id == format!("android:{}", wanted)).cloned();
+        let wanted_id = format!("android:{}", wanted);
+        let mut hit = packages.iter().find(|item| item.id == wanted_id).cloned();
         if hit.is_none() && wanted.starts_with("build-tools;") {
             hit = packages
                 .iter()
@@ -838,6 +877,8 @@ pub async fn fetch_android_all(force: bool) -> Result<Vec<CatalogItem>, String> 
 // ── Gradle ────────────────────────────────────────────────
 
 pub fn gradle_items() -> Vec<CatalogItem> {
+    let host = Host::current();
+    let (platform, arch) = (host.id, host.engine_arch);
     vec![CatalogItem {
         id: format!("gradle:{}", GRADLE_VERSION),
         kind: "gradle".into(),
@@ -845,8 +886,8 @@ pub fn gradle_items() -> Vec<CatalogItem> {
         version: GRADLE_VERSION.into(),
         channel: None,
         flavor: None,
-        platform: Some("windows".into()),
-        arch: Some("x64".into()),
+        platform: Some(platform.into()),
+        arch: Some(arch.into()),
         url: format!(
             "https://services.gradle.org/distributions/gradle-{}-bin.zip",
             GRADLE_VERSION

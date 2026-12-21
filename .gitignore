@@ -24,13 +24,9 @@ desktop.ini
 # 本机快捷方式（个人文件，不入库）
 *.lnk
 
-# 一次性探针脚本（开发期截图/冒烟工具，不属于产品代码）
-scripts/smoke-*.mjs
-scripts/shots*.mjs
-scripts/shot-*.mjs
-scripts/probe-*.mjs
-scripts/_*.mjs
-scripts/raster-official.mjs
+# 一次性探针脚本（开发期冒烟 / 截图工具，不属于产品代码，不入库）
+scripts/smoke/
+scripts/dev/
 
 # Tauri / Rust 产物
 src-tauri/target/

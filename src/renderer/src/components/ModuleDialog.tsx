@@ -232,7 +232,9 @@ export function ModuleDialog({ engine, env, onClose, onInstall, onUninstall }: P
                     <span className="indent-mark">↳</span>
                     <span className="module-text">
                       <span className="module-name">{t('Android SDK 安装目录')}</span>
-                      <span className="module-sub mono">{env?.componentsDir}\android-sdk</span>
+                      <span className="module-sub mono">
+                        {env ? `${env.componentsDir}${env.platform === 'macos' ? '/' : '\\'}android-sdk` : '—'}
+                      </span>
                     </span>
                   </span>
                   <span className="module-col">—</span>

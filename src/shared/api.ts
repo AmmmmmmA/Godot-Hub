@@ -32,6 +32,8 @@ export interface GodotHubApi {
   projectRefresh: () => Promise<Project[]>
   projectReveal: (id: string) => Promise<void>
   projectGit: (id: string) => Promise<GitInfo | null>
+  /** 按项目 id 批量取图标 data URL，只返回有图标且登记在册的项目 */
+  projectIcons: (ids: string[]) => Promise<Record<string, string>>
 
   catalog: (force?: boolean) => Promise<CatalogItem[]>
   install: (item: CatalogItem) => Promise<Job>

@@ -40,7 +40,9 @@ export function NewProjectDialog({ engines, defaultDir, onClose, onCreate, onPic
   const options = rendererOptions(engine?.version)
   const trimmed = name.trim()
   const nameBad = !trimmed || NAME_ILLEGAL.test(trimmed)
-  const targetPreview = `${parentDir.replace(/\//g, '\\')}\\${trimmed || t('项目名称')}`
+  // 父目录决定分隔符：盘符或含反斜杠按 Windows，其余（/ 开头或 mac 路径）按 POSIX
+  const sep = /^[A-Za-z]:/.test(parentDir) || parentDir.includes('\\') ? '\\' : '/'
+  const targetPreview = `${parentDir.replace(/[\\/]+$/, '')}${sep}${trimmed || t('项目名称')}`
 
   const pickEngine = (next: Engine): void => {
     setEngineId(next.id)

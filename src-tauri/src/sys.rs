@@ -102,7 +102,28 @@ pub fn read_dir(dir: &Path) -> Vec<String> {
     }
 }
 
+/// dir_size 结果缓存：同一目录 60 秒内且 mtime 未变就直接返回上次统计值。
+/// 目录 mtime 只在直接子项增删时变动，深层变化靠 TTL 兜底；条目很少，顺手清掉过期项。
+struct SizeCacheEntry {
+    computed_at: Instant,
+    modified: Option<std::time::SystemTime>,
+    bytes: u64,
+}
+
+const SIZE_CACHE_TTL: Duration = Duration::from_secs(60);
+
+static SIZE_CACHE: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashMap<PathBuf, SizeCacheEntry>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
 pub fn dir_size(dir: &Path) -> u64 {
+    let modified = fs::metadata(dir).and_then(|meta| meta.modified()).ok();
+    if let Ok(cache) = SIZE_CACHE.lock() {
+        if let Some(entry) = cache.get(dir) {
+            if entry.modified == modified && entry.computed_at.elapsed() < SIZE_CACHE_TTL {
+                return entry.bytes;
+            }
+        }
+    }
     fn walk(current: &Path, total: &mut u64, depth: u32) {
         if depth > 12 {
             return;
@@ -126,14 +147,27 @@ pub fn dir_size(dir: &Path) -> u64 {
     }
     let mut total = 0;
     walk(dir, &mut total, 0);
+    if let Ok(mut cache) = SIZE_CACHE.lock() {
+        cache.retain(|_, entry| entry.computed_at.elapsed() < SIZE_CACHE_TTL);
+        cache.insert(
+            dir.to_path_buf(),
+            SizeCacheEntry {
+                computed_at: Instant::now(),
+                modified,
+                bytes: total,
+            },
+        );
+    }
     total
 }
 
-/// 在 PATH 里找一个可执行文件（去掉引号，跳过空项）
+/// 在 PATH 里找一个可执行文件（去掉引号，跳过空项）；分隔符由标准库按平台处理
 pub fn find_on_path(exe: &str) -> Option<PathBuf> {
-    let path = env::var("PATH").unwrap_or_default();
-    for dir in path.split(';') {
-        let clean = dir.trim().trim_matches('"');
+    let path = env::var("PATH").or_else(|_| env::var("Path")).unwrap_or_default();
+    for dir in env::split_paths(&path) {
+        // 直接借用 Cow 视图，不再给每个 PATH 项都分配一次 String
+        let raw = dir.to_string_lossy();
+        let clean = raw.trim().trim_matches('"');
         if clean.is_empty() {
             continue;
         }
@@ -145,18 +179,75 @@ pub fn find_on_path(exe: &str) -> Option<PathBuf> {
     None
 }
 
+/// Windows 返回存在的盘符根；macOS 返回 / 与 /Volumes 下挂载的卷
 pub fn drive_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    for code in b'C'..=b'Z' {
-        let root = PathBuf::from(format!("{}:\\", code as char));
-        if root.exists() {
-            roots.push(root);
+    #[cfg(windows)]
+    {
+        let mut roots = Vec::new();
+        for code in b'C'..=b'Z' {
+            let root = PathBuf::from(format!("{}:\\", code as char));
+            if root.exists() {
+                roots.push(root);
+            }
         }
+        roots
     }
-    roots
+    #[cfg(not(windows))]
+    {
+        let mut roots = vec![PathBuf::from("/")];
+        if let Ok(entries) = fs::read_dir("/Volumes") {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    roots.push(path);
+                }
+            }
+        }
+        roots
+    }
 }
 
-/// Windows 下大小写、正反斜杠都不敏感，末尾斜杠也忽略
+/// 文件是否带可执行权限（Windows 只看存在与否，Unix 看权限位）
+#[allow(dead_code)]
+pub fn is_executable(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) => {
+            if !meta.is_file() {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        }
+        Err(_) => false,
+    }
+}
+
+/// 确保文件带可执行权限（macOS 上解压丢了权限位时补回来；Windows 无事可做）
+pub fn ensure_executable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = fs::metadata(path) {
+            let mut perm = meta.permissions();
+            let mode = perm.mode();
+            if meta.is_file() && mode & 0o111 == 0 {
+                perm.set_mode(mode | 0o755);
+                let _ = fs::set_permissions(path, perm);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Windows 下大小写、正反斜杠都不敏感，末尾斜杠也忽略；macOS 默认 APFS 同样不区分大小写
 pub fn same_dir(a: &str, b: &str) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
@@ -183,10 +274,29 @@ pub fn copy_dir(source: &Path, target: &Path) -> std::io::Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
             copy_dir(&from, &to)?;
+        } else if file_type.is_symlink() {
+            // Godot.app 里带符号链接（如 Versions/Current），复制时重建链接而不是解引用
+            #[cfg(unix)]
+            {
+                let link = fs::read_link(&from)?;
+                let _ = fs::remove_file(&to);
+                std::os::unix::fs::symlink(link, &to)?;
+            }
+            #[cfg(not(unix))]
+            {
+                fs::copy(&from, &to)?;
+            }
         } else {
             fs::copy(&from, &to)?;
+            #[cfg(unix)]
+            {
+                if let Ok(meta) = entry.metadata() {
+                    let _ = fs::set_permissions(&to, meta.permissions());
+                }
+            }
         }
     }
     Ok(())

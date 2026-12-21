@@ -2,9 +2,9 @@
 
 use crate::i18n::{t, t1};
 use crate::model::{Engine, LogLine, Project, Session};
-use crate::paths::components_dir;
+use crate::paths::{android_sdk_dir, gradle_dir, jdk_dir};
 use crate::sys::{now_ms, read_dir};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -18,7 +18,7 @@ pub struct Launcher {
     app: AppHandle,
     sessions: Mutex<HashMap<String, Session>>,
     children: Mutex<HashMap<String, u32>>,
-    logs: Mutex<HashMap<String, Vec<LogLine>>>,
+    logs: Mutex<HashMap<String, VecDeque<LogLine>>>,
 }
 
 fn hide_window(cmd: &mut Command) {
@@ -49,40 +49,47 @@ fn build_args(project_path: &str, mode: &str, extra: &[String]) -> Vec<String> {
     args
 }
 
-fn first_subdir(dir: PathBuf) -> Option<String> {
+fn first_subdir(dir: PathBuf) -> Option<PathBuf> {
     read_dir(&dir)
         .into_iter()
         .find(|name| !name.starts_with('.'))
-        .map(|name| dir.join(name).to_string_lossy().to_string())
+        .map(|name| dir.join(name))
 }
 
 fn apply_component_env(cmd: &mut Command) {
-    let components = components_dir();
-    let mut path_prefix: Vec<String> = Vec::new();
+    let mut path_prefix: Vec<PathBuf> = Vec::new();
 
-    let jdk = std::env::var("GODOTHUB_JDK").ok().or_else(|| first_subdir(components.join("jdk")));
+    let jdk = std::env::var("GODOTHUB_JDK")
+        .ok()
+        .map(PathBuf::from)
+        .or_else(|| first_subdir(jdk_dir()));
     if let Some(jdk) = jdk {
         cmd.env("JAVA_HOME", &jdk);
-        path_prefix.push(jdk);
+        path_prefix.push(jdk.join("bin"));
     }
 
     let android = std::env::var("GODOTHUB_ANDROID_SDK")
         .ok()
-        .or_else(|| first_subdir(components.join("android-sdk")));
+        .map(PathBuf::from)
+        .or_else(|| first_subdir(android_sdk_dir()));
     if let Some(android) = android {
         cmd.env("ANDROID_HOME", &android);
         cmd.env("ANDROID_SDK_ROOT", &android);
-        path_prefix.push(format!("{}\\platform-tools", android));
+        path_prefix.push(android.join("platform-tools"));
     }
 
-    if let Some(gradle) = first_subdir(components.join("gradle")) {
-        path_prefix.push(format!("{}\\bin", gradle));
+    if let Some(gradle) = first_subdir(gradle_dir()) {
+        path_prefix.push(gradle.join("bin"));
     }
 
     if !path_prefix.is_empty() {
         let current = std::env::var("PATH").unwrap_or_default();
-        let joined = format!("{};{}", path_prefix.join(";"), current);
-        cmd.env("PATH", joined);
+        // join_paths 按平台选分隔符：Windows 用 ;，macOS 用 :
+        let mut parts: Vec<PathBuf> = path_prefix;
+        parts.extend(std::env::split_paths(&current));
+        if let Ok(joined) = std::env::join_paths(parts) {
+            cmd.env("PATH", joined);
+        }
     }
 }
 
@@ -107,7 +114,10 @@ impl Launcher {
         self.logs
             .lock()
             .ok()
-            .and_then(|map| map.get(session_id).cloned())
+            .and_then(|map| {
+                map.get(session_id)
+                    .map(|lines| lines.iter().cloned().collect())
+            })
             .unwrap_or_default()
     }
 
@@ -170,7 +180,7 @@ impl Launcher {
             map.insert(session.id.clone(), pid);
         }
         if let Ok(mut map) = self.logs.lock() {
-            map.insert(session.id.clone(), Vec::new());
+            map.insert(session.id.clone(), VecDeque::new());
         }
 
         let printable: Vec<String> = args
@@ -265,15 +275,16 @@ impl Launcher {
             text: text.to_string(),
             at: now_ms(),
         };
-        if let Ok(mut map) = self.logs.lock() {
-            let buffer = map.entry(session_id.to_string()).or_default();
-            buffer.push(line.clone());
-            if buffer.len() > MAX_LINES {
-                let overflow = buffer.len() - MAX_LINES;
-                buffer.drain(0..overflow);
-            }
-        }
+        // 先广播再入缓冲：emit 只需借用，省掉一次整行克隆
         let _ = self.app.emit("evt:log", &line);
+        if let Ok(mut map) = self.logs.lock() {
+            // 环形缓冲：满了一行就弹一行，O(1)，不再整段 drain 搬移
+            let buffer = map.entry(session_id.to_string()).or_default();
+            if buffer.len() >= MAX_LINES {
+                buffer.pop_front();
+            }
+            buffer.push_back(line);
+        }
     }
 
     pub fn stop(&self, session_id: &str) {
@@ -293,7 +304,17 @@ impl Launcher {
         }
         #[cfg(not(windows))]
         {
-            let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).spawn();
+            // 先结束子进程（Godot 编辑器会派生预览子进程），再结束主进程
+            let _ = Command::new("pkill")
+                .args(["-TERM", "-P", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
         }
 
         self.push(session_id, "system", &t("已请求终止进程树"));

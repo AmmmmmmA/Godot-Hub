@@ -17,14 +17,29 @@ interface Props {
   onNotify: (text: string, error?: boolean) => void
 }
 
-type Platform = 'windows' | 'android' | 'ios' | 'web'
+type Platform = 'windows' | 'macos' | 'android' | 'ios' | 'web'
 
-const PLATFORMS: { id: Platform; name: string; note: string }[] = [
+/** 导出平台页签；note 是 i18n key，noteOnMac 是在 macOS 宿主上更准确的说法 */
+const PLATFORM_TABS: { id: Platform; name: string; note: string; noteOnMac?: string }[] = [
   { id: 'windows', name: 'Windows', note: '.exe / .pck，没有平台专属组件，只要有导出模板' },
+  { id: 'macos', name: 'macOS', note: '.app / .dmg / .pck，没有平台专属组件，只要有导出模板' },
   { id: 'android', name: 'Android', note: 'APK / AAB，需要 JDK 17 + Android SDK + 导出模板' },
-  { id: 'ios', name: 'iOS', note: 'IPA，需要 macOS 与 Xcode，Windows 上无法出包' },
+  {
+    id: 'ios',
+    name: 'iOS',
+    note: 'IPA，需要 macOS 与 Xcode，Windows 上无法出包',
+    noteOnMac: 'IPA，需要 Xcode；导出模板与其它平台共用，Xcode 需从 App Store 手动安装'
+  },
   { id: 'web', name: 'Web', note: 'HTML5，没有平台专属组件，只要有导出模板' }
 ]
+
+/** macOS 宿主多一个 macOS 导出页签，其余平台页签两端一致 */
+const platformsFor = (isMac: boolean): { id: Platform; name: string; note: string }[] =>
+  PLATFORM_TABS.filter((item) => item.id !== 'macos' || isMac).map((item) => ({
+    id: item.id,
+    name: item.name,
+    note: isMac && item.noteOnMac ? item.noteOnMac : item.note
+  }))
 
 /** 一行：名称 + 状态徽章 + 适用版本 + 路径/说明 + 可选操作 */
 function PackageRow({
@@ -104,6 +119,12 @@ export function ToolchainsPage({
   const [pickBuildTools, setPickBuildTools] = useState('')
   const [pickPlatform, setPickPlatform] = useState('')
 
+  /** 宿主平台：macOS 与 Windows 的路径分隔符、页签、iOS 可用性都不同 */
+  const isMac = env?.platform === 'macos'
+  const xcodeReady = Boolean(env?.xcode?.installed)
+  const sep = isMac ? '/' : '\\'
+  const joinPath = (...parts: string[]): string => parts.join(sep)
+
   /** Android 索引里的全部包：用于「选择版本下载」，失败就不显示下拉，不影响其它功能 */
   useEffect(() => {
     if (androidPkgs) return
@@ -127,7 +148,7 @@ export function ToolchainsPage({
       })
     }
     for (const version of env.managed.jdk) {
-      const path = `${env.componentsDir}\\jdk\\${version}`
+      const path = joinPath(env.componentsDir, 'jdk', version)
       if (rows.some((row) => samePath(row.path, path))) continue
       rows.push({ version, path, from: t('Hub 组件库') })
     }
@@ -139,7 +160,7 @@ export function ToolchainsPage({
   }
 
   // Android SDK 以「Godot 实际用的那个根」为准，并集只会让判定和现实脱节
-  const sdkPath = env.androidSdk.path ?? `${env.componentsDir}\\android-sdk`
+  const sdkPath = env.androidSdk.path ?? joinPath(env.componentsDir, 'android-sdk')
   const sdkFrom = sdkPath.toLowerCase().startsWith(env.componentsDir.toLowerCase()) ? t('Hub 组件库') : t('系统 SDK')
   const otherRoots = env.androidSdk.roots.filter((root) => !root.active)
   const hasCmdline = env.androidSdk.cmdlineTools
@@ -166,6 +187,8 @@ export function ToolchainsPage({
 
   /** 平台专属缺失：模板归「共用」，不再算进每个页签 */
   const platformMissing = (id: Platform): string[] => {
+    // macOS 上 iOS 只差 Xcode（需手动安装，不代装）；Windows 上整个不支持
+    if (id === 'ios') return isMac && !xcodeReady ? ['Xcode'] : []
     if (id !== 'android') return []
     const list: string[] = []
     if (!jdk17) list.push('JDK 17')
@@ -482,14 +505,20 @@ export function ToolchainsPage({
         <span className="badge">{checking ? t('正在扫描本机…') : t('数据来自本机实测')}</span>
         <button
           className="btn primary"
-          disabled={platform === 'ios' || fixing || nothingToDo}
-          title={platform === 'ios' ? t('iOS 组件只能在 macOS 上安装') : ''}
-          onClick={() => void fixPlatform(platform)}
+          disabled={(platform === 'ios' && (!isMac || !xcodeReady)) || fixing || nothingToDo}
+          title={
+            platform === 'ios'
+              ? isMac
+                ? t('Xcode 需从 App Store 手动安装')
+                : t('iOS 组件只能在 macOS 上安装')
+              : ''
+          }
+          onClick={() => void fixPlatform(platform, platform === 'ios' ? 'templates' : 'all')}
         >
           <IconDownload />{' '}
           {fixing
             ? t('准备清单…')
-            : platform === 'ios'
+            : platform === 'ios' && !isMac
               ? t('不适用')
               : nothingToDo
                 ? t('已就绪')
@@ -498,11 +527,15 @@ export function ToolchainsPage({
       </div>
 
       <div className="tabs">
-        {PLATFORMS.map((item) => {
+        {platformsFor(isMac).map((item) => {
           const missing = platformMissing(item.id)
-          const tone = item.id === 'ios' ? 'warn' : missing.length === 0 ? 'ok' : 'warn'
-          const text =
-            item.id === 'ios' ? t('不支持') : missing.length === 0 ? t('就绪') : t('缺 {count}', { count: missing.length })
+          const unsupported = item.id === 'ios' && !isMac
+          const tone = unsupported ? 'warn' : missing.length === 0 ? 'ok' : 'warn'
+          const text = unsupported
+            ? t('不支持')
+            : missing.length === 0
+              ? t('就绪')
+              : t('缺 {count}', { count: missing.length })
           return (
             <button
               key={item.id}
@@ -690,7 +723,7 @@ export function ToolchainsPage({
               badge={hasCmdline ? 'latest' : t('未安装')}
               tone={hasCmdline ? 'ok' : 'warn'}
               support="Godot 4.x"
-              sub={`${sdkPath}\\cmdline-tools\\latest · ${t('sdkmanager 所在目录')}`}
+              sub={`${joinPath(sdkPath, 'cmdline-tools', 'latest')} · ${t('sdkmanager 所在目录')}`}
               action={
                 hasCmdline
                   ? undefined
@@ -707,7 +740,7 @@ export function ToolchainsPage({
               badge={hasPlatformTools ? t('已安装') : t('未安装')}
               tone={hasPlatformTools ? 'ok' : 'warn'}
               support="Godot 4.x"
-              sub={`${sdkPath}\\platform-tools · adb / fastboot`}
+              sub={`${joinPath(sdkPath, 'platform-tools')} · adb / fastboot`}
               action={
                 hasPlatformTools
                   ? undefined
@@ -728,7 +761,7 @@ export function ToolchainsPage({
                 badge={t('已安装')}
                 tone="ok"
                 support="apksigner / aapt2"
-                sub={`${sdkPath}\\build-tools\\${version}`}
+                sub={joinPath(sdkPath, 'build-tools', version)}
               />
             ))}
             {buildTools.length === 0 && (
@@ -737,7 +770,7 @@ export function ToolchainsPage({
                 badge={t('未安装')}
                 tone="warn"
                 support={t('必需')}
-                sub={`${sdkPath}\\build-tools`}
+                sub={joinPath(sdkPath, 'build-tools')}
               />
             )}
             {pickerRow(
@@ -745,8 +778,9 @@ export function ToolchainsPage({
               buildToolsOptions,
               pickBuildTools,
               setPickBuildTools,
-              t('下载会装进 Hub 组件库（{dir}\\android-sdk）；装完想让 Godot 用上，需要在下面把它设为使用的根', {
-                dir: env.componentsDir
+              t('下载会装进 Hub 组件库（{dir}{sep}android-sdk）；装完想让 Godot 用上，需要在下面把它设为使用的根', {
+                dir: env.componentsDir,
+                sep
               })
             )}
 
@@ -757,7 +791,7 @@ export function ToolchainsPage({
                 badge={t('已安装')}
                 tone="ok"
                 support={t('目标 API')}
-                sub={`${sdkPath}\\platforms\\${version}`}
+                sub={joinPath(sdkPath, 'platforms', version)}
               />
             ))}
             {platforms.length === 0 && (
@@ -766,7 +800,7 @@ export function ToolchainsPage({
                 badge={t('未安装')}
                 tone="warn"
                 support={t('必需')}
-                sub={`${sdkPath}\\platforms`}
+                sub={joinPath(sdkPath, 'platforms')}
               />
             )}
             {pickerRow(
@@ -818,7 +852,7 @@ export function ToolchainsPage({
                 badge={t('Hub 组件库')}
                 tone="accent"
                 support="4.2+"
-                sub={`${env.componentsDir}\\gradle\\${version}`}
+                sub={joinPath(env.componentsDir, 'gradle', version)}
               />
             ))}
             {env.gradle.cached.map((item) => (
@@ -858,18 +892,38 @@ export function ToolchainsPage({
       )}
 
       {platform === 'ios' && (
-        <Section title={t('iOS 工具链（macOS 端）')} count={t('Windows 上没有对应组件')}>
+        <Section
+          title={t('iOS 工具链（macOS 端）')}
+          count={
+            isMac
+              ? xcodeReady
+                ? t('Xcode 已就绪')
+                : t('缺 Xcode')
+              : t('Windows 上没有对应组件')
+          }
+        >
           <PackageRow
             name="Xcode"
-            badge={t('需要 macOS')}
+            badge={isMac ? (xcodeReady ? t('已安装') : t('需要安装')) : t('需要 macOS')}
+            tone={isMac && xcodeReady ? 'ok' : 'warn'}
             support="Godot 4.x"
-            sub={t('iOS 出包由 Xcode 完成，Windows 上装不了，也不需要 Android 的 JDK / SDK')}
+            sub={
+              isMac
+                ? env.xcode?.path
+                  ? t('{path} · iOS 出包由 Xcode 完成', { path: env.xcode.path })
+                  : t('请从 App Store 安装 Xcode 并首次打开完成组件安装')
+                : t('iOS 出包由 Xcode 完成，Windows 上装不了，也不需要 Android 的 JDK / SDK')
+            }
           />
           <PackageRow
             name={t('iOS 导出模板')}
             badge={t('随模板包')}
             support={t('需与引擎版本一致')}
-            sub={t('macOS 机器上装同版本引擎的导出模板即可，模板包里已包含 iOS 目标')}
+            sub={
+              isMac
+                ? t('装同版本引擎的导出模板即可，模板包里已包含 iOS 目标')
+                : t('macOS 机器上装同版本引擎的导出模板即可，模板包里已包含 iOS 目标')
+            }
           />
           <PackageRow
             name={t('签名证书 / 描述文件')}
@@ -955,7 +1009,9 @@ export function ToolchainsPage({
 
       <p style={{ color: 'var(--muted-2)', fontSize: 11.5, lineHeight: 1.7, marginTop: 14 }}>
         {platform === 'ios'
-          ? t('iOS 相关组件只能装在 macOS 上，这一页在 Windows 只做说明；Android 的 JDK / SDK 与它无关。')
+          ? isMac
+            ? t('iOS 出包依赖 Xcode：Xcode 需从 App Store 手动安装；导出模板与其它平台共用，缺哪套就在上面的提示条里补。')
+            : t('iOS 相关组件只能装在 macOS 上，这一页在 Windows 只做说明；Android 的 JDK / SDK 与它无关。')
           : platform === 'android'
             ? t(
                 '「补齐当前缺失」按依赖顺序（JDK → cmdline-tools → platform-tools → build-tools → platforms → 导出模板 → Gradle）一起入队，装进统一组件库并预写 license。「写入」才会真正改 Godot 的设置文件；Godot 只认一个 SDK 根，多个根并存时用「设为使用的根」切换。'

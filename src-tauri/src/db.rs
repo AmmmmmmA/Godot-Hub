@@ -35,10 +35,11 @@ impl Db {
                     .get("engines")
                     .and_then(|v| serde_json::from_value::<Vec<Engine>>(v.clone()).ok())
                     .unwrap_or_default();
-                let projects = value
+                let mut projects = value
                     .get("projects")
                     .and_then(|v| serde_json::from_value::<Vec<Project>>(v.clone()).ok())
                     .unwrap_or_default();
+                let migrated = crate::projects::migrate_legacy_icons(value.get("projects"), &mut projects);
                 let settings = value
                     .get("settings")
                     .and_then(|v| serde_json::from_value::<Settings>(v.clone()).ok())
@@ -50,6 +51,10 @@ impl Db {
                     projects,
                     settings,
                 };
+                // 迁移完立刻写回一次：把旧配置里内嵌的图标 base64 清掉
+                if migrated {
+                    db.flush();
+                }
             }
         }
 
@@ -68,10 +73,12 @@ impl Db {
         self.data.settings.clone()
     }
 
-    /// 原子写：先写 .tmp 再改名，避免写到一半断电把配置写坏
+    /// 原子写：先写 .tmp 再改名，避免写到一半断电把配置写坏。
+/// 写操作只改内存，由调用方在命令结尾显式调用一次本方法（批量改完统一写盘，避免 O(n²) 写放大）；
+/// 用紧凑 JSON，比 pretty 更小也更快。
     pub fn flush(&self) {
         let tmp = self.file.with_extension("json.tmp");
-        let text = serde_json::to_string_pretty(&self.data).unwrap_or_else(|_| "{}".into());
+        let text = serde_json::to_string(&self.data).unwrap_or_else(|_| "{}".into());
         if fs::write(&tmp, text).is_ok() {
             let _ = fs::rename(&tmp, &self.file);
         }
@@ -106,19 +113,16 @@ impl Db {
                 }
             }
         }
-        self.flush();
     }
 
     pub fn remove_engine(&mut self, id: &str) {
         self.data.engines.retain(|e| e.id != id);
-        self.flush();
     }
 
     pub fn set_default_engine(&mut self, id: &str) {
         for e in self.data.engines.iter_mut() {
             e.is_default = Some(e.id == id);
         }
-        self.flush();
     }
 
     pub fn upsert_project(&mut self, project: Project) {
@@ -126,12 +130,11 @@ impl Db {
             Some(existing) => *existing = project,
             None => self.data.projects.push(project),
         }
-        self.flush();
     }
 
     pub fn remove_project(&mut self, id: &str) {
         self.data.projects.retain(|p| p.id != id);
-        self.flush();
+        crate::projects::remove_icon(id);
     }
 
     /// 部分字段更新：只覆盖 patch 里出现的键，语义等同 Object.assign
@@ -145,7 +148,6 @@ impl Db {
         if let Ok(next) = serde_json::from_value::<Settings>(current) {
             self.data.settings = next;
         }
-        self.flush();
         self.data.settings.clone()
     }
 }

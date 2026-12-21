@@ -5,7 +5,9 @@ use crate::state::Ctx;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
 fn recent_projects(ctx: &Ctx, limit: usize) -> Vec<(String, String)> {
@@ -75,10 +77,11 @@ pub fn create(ctx: &Arc<Ctx>) -> tauri::Result<()> {
     let menu = build_menu(ctx)?;
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
-        .show_menu_on_left_click(false)
         .tooltip("Godot Hub")
         .on_menu_event(handle_menu_event)
         .on_tray_icon_event(|tray, event| {
+            // Windows：左键直接唤出主窗口，右键弹菜单
+            #[cfg(not(target_os = "macos"))]
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -87,7 +90,21 @@ pub fn create(ctx: &Arc<Ctx>) -> tauri::Result<()> {
             {
                 crate::commands::focus_main(tray.app_handle());
             }
+            #[cfg(target_os = "macos")]
+            {
+                let _ = (tray, event);
+            }
         });
+
+    // macOS 菜单栏图标的习惯是左键弹菜单（菜单第一项就是「显示主窗口」）；Windows 保持左键唤窗口
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.show_menu_on_left_click(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.show_menu_on_left_click(false);
+    }
 
     if let Some(icon) = ctx.app.default_window_icon().cloned() {
         builder = builder.icon(icon);

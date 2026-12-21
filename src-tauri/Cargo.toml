@@ -25,6 +25,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "gzip"] }
 futures-util = "0.3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# macOS 的 JDK 是 .tar.gz，需要单独的流式解压
+flate2 = "1"
+tar = "0.4"
 sha2 = "0.10"
 sha1 = "0.10"
 uuid = { version = "1", features = ["v4"] }

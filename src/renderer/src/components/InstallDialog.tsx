@@ -1,6 +1,13 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import type { CatalogItem, Engine, EngineFlavor, ExportTemplate, ReleaseChannel } from '../../../shared/types'
+import type {
+  CatalogItem,
+  Engine,
+  EngineFlavor,
+  ExportTemplate,
+  Platform,
+  ReleaseChannel
+} from '../../../shared/types'
 import { formatBytes } from '../../../shared/parsers'
 import { useT } from '../i18n'
 import { errText } from '../lib/format'
@@ -9,6 +16,10 @@ import { IconDownload, IconRefresh, IconSearch, IconX } from './icons'
 interface Props {
   templates: ExportTemplate[]
   engines: Engine[]
+  /** 宿主平台：只列出当前平台能装的引擎（macOS 是 universal，Windows 是 x64） */
+  hostPlatform?: Platform
+  /** 引擎安装库的真实路径（按宿主平台拼接），未知时退回占位文本 */
+  enginesDir?: string
   onClose: () => void
   onInstall: (items: CatalogItem[]) => void
 }
@@ -25,7 +36,14 @@ const flavors: { id: EngineFlavor | 'all'; label: string }[] = [
   { id: 'all', label: '全部' }
 ]
 
-export function InstallDialog({ templates, engines, onClose, onInstall }: Props): JSX.Element {
+export function InstallDialog({
+  templates,
+  engines,
+  hostPlatform = 'windows',
+  enginesDir,
+  onClose,
+  onInstall
+}: Props): JSX.Element {
   const t = useT()
   const [items, setItems] = useState<CatalogItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -49,9 +67,10 @@ export function InstallDialog({ templates, engines, onClose, onInstall }: Props)
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const hostArch = hostPlatform === 'macos' ? 'universal' : 'x64'
     const filtered = items
       .filter((item) => item.kind === 'engine')
-      .filter((item) => item.platform === 'windows' && item.arch === 'x64')
+      .filter((item) => item.platform === hostPlatform && item.arch === hostArch)
       .filter((item) => (channel === 'all' ? true : item.channel === channel))
       .filter((item) => (flavor === 'all' ? true : item.flavor === flavor))
       .filter((item) => !q || item.version.toLowerCase().includes(q) || item.label.toLowerCase().includes(q))
@@ -60,7 +79,7 @@ export function InstallDialog({ templates, engines, onClose, onInstall }: Props)
           b.version.localeCompare(a.version, undefined, { numeric: true }) || (a.flavor === 'mono' ? -1 : 1)
       )
     return { list: filtered.slice(0, 200), total: filtered.length }
-  }, [items, channel, flavor, query])
+  }, [items, channel, flavor, query, hostPlatform])
 
   const installedFor = (item: CatalogItem): Engine | undefined =>
     engines.find(
@@ -259,7 +278,7 @@ export function InstallDialog({ templates, engines, onClose, onInstall }: Props)
           </label>
 
           <p style={{ color: 'var(--muted-2)', fontSize: 11.5, marginTop: 12, lineHeight: 1.6 }}>
-            {t('引擎装到')} <span className="mono-value">%LOCALAPPDATA%\GodotHub\engines</span>
+            {t('引擎装到')} <span className="mono-value">{enginesDir ?? '…'}</span>
             {t('，导出模板直接写入 Godot 编辑器自己的')} <span className="mono-value">export_templates</span>
             {t(' 目录——那一层路径是引擎硬编码的，不可改。')}
           </p>

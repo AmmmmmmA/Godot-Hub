@@ -9,6 +9,8 @@ import { IconChevronRight, IconDots, IconFolder, IconStar, IconTerminal, IconTra
 interface Props {
   project: Project
   engine?: Engine
+  /** 图标 data URL：由列表页按需从后端批量拉取后透传，不在 Project 里 */
+  icon?: string
   onOpen: (project: Project) => void
   onReveal: (project: Project) => void
   onEditArgs: (project: Project) => void
@@ -23,6 +25,7 @@ const MENU_HEIGHT = 190
 export function ProjectRow({
   project,
   engine,
+  icon,
   onOpen,
   onReveal,
   onEditArgs,
@@ -106,7 +109,7 @@ export function ProjectRow({
       title={project.path}
     >
       <span className="project-thumb">
-        {project.iconDataUrl ? <img src={project.iconDataUrl} alt="" /> : <span className="fallback">{initials}</span>}
+        {icon ? <img src={icon} alt="" /> : <span className="fallback">{initials}</span>}
       </span>
 
       <div className="row-main">
