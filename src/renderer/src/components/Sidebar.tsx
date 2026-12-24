@@ -10,10 +10,9 @@ interface Props {
   onNavigate: (page: Page) => void
   projectCount: number
   engineCount: number
-  engineSummary: string
 }
 
-export function Sidebar({ page, onNavigate, projectCount, engineCount, engineSummary }: Props): JSX.Element {
+export function Sidebar({ page, onNavigate, projectCount, engineCount }: Props): JSX.Element {
   const t = useT()
   const items: { id: Page; label: string; icon: JSX.Element }[] = [
     { id: 'projects', label: t('项目'), icon: <IconGrid /> },
@@ -46,7 +45,6 @@ export function Sidebar({ page, onNavigate, projectCount, engineCount, engineSum
       ))}
 
       <div className="sidebar-foot">
-        <div>{engineSummary}</div>
         <div>{t('v0.1.0 · 本地方案')}</div>
       </div>
     </aside>

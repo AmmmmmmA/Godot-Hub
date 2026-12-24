@@ -95,12 +95,13 @@ pub struct GitInfo {
 pub struct Settings {
     pub project_roots: Vec<String>,
     pub extra_engine_roots: Vec<String>,
-    pub scan_depth: u32,
     pub theme: String,
     pub language: String,
     pub confirm_version_mismatch: bool,
     pub close_to_tray: bool,
     pub components_root: String,
+    pub engines_root: String,
+    pub godot_config_root: String,
 }
 
 impl Default for Settings {
@@ -108,12 +109,13 @@ impl Default for Settings {
         Self {
             project_roots: Vec::new(),
             extra_engine_roots: Vec::new(),
-            scan_depth: 4,
             theme: "dark".into(),
             language: "zh-CN".into(),
             confirm_version_mismatch: true,
             close_to_tray: true,
             components_root: String::new(),
+            engines_root: String::new(),
+            godot_config_root: String::new(),
         }
     }
 }
@@ -272,6 +274,8 @@ pub struct EnvReport {
     /// 用户主目录与 Hub 自己的配置目录（界面显示真实路径用，不再写死 %APPDATA%）
     pub home_dir: String,
     pub app_data_dir: String,
+    pub engines_dir: String,
+    pub data_root_custom: bool,
     pub editor_settings: Vec<GodotSettingFile>,
     pub components_dir: String,
     pub components_bytes: u64,

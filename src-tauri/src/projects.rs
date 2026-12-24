@@ -6,8 +6,11 @@ use crate::parsers::{parse_project_godot, pick_engine_for_project};
 use crate::sys::now_ms;
 use base64::Engine as _;
 use sha1::{Digest, Sha1};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const SKIP_DIRS: [&str; 9] = [
     ".godot",
@@ -20,6 +23,96 @@ const SKIP_DIRS: [&str; 9] = [
     "target",
     "release",
 ];
+
+/// 固定扫描上限：命中 project.godot 后不再向项目内部递归，因此实际常见层级远低于此值
+const MAX_SCAN_DEPTH: u32 = 6;
+
+/// 统计项目占用时跳过的生成 / 缓存目录：避免把 .godot 导入缓存和 .git 历史算进项目体积
+const SIZE_SKIP_DIRS: [&str; 6] = [".godot", ".import", ".git", ".svn", "node_modules", "target"];
+
+pub fn project_size_bytes(root: &Path) -> u64 {
+    if !root.is_dir() {
+        return 0;
+    }
+    let mut total = 0u64;
+    let mut pending: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            // 一次 metadata 同时拿到类型和大小；符号链接直接跳过，避免统计外溢或循环
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                let file_name = entry.file_name();
+                let name = file_name.to_string_lossy();
+                if name.starts_with('.') || SIZE_SKIP_DIRS.contains(&name.as_ref()) {
+                    continue;
+                }
+                pending.push(entry.path());
+            } else if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+/// 最多用 4 个线程并行处理批量磁盘任务（统计体积 / 刷新项目），避免项目多时串行排队
+const IO_THREADS: usize = 4;
+
+/// 用固定数量的工作线程消费任务下标，结果按任务下标放回，顺序稳定
+fn parallel_map<T, R, F>(items: &[T], worker: F) -> Vec<R>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> R + Sync,
+{
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let slots: Mutex<Vec<Option<R>>> =
+        Mutex::new((0..items.len()).map(|_| None).collect());
+    let threads = items.len().min(IO_THREADS);
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= items.len() {
+                    break;
+                }
+                let value = worker(&items[index]);
+                if let Ok(mut slots) = slots.lock() {
+                    slots[index] = Some(value);
+                }
+            });
+        }
+    });
+    slots
+        .into_inner()
+        .map(|slots| slots.into_iter().flatten().collect())
+        .unwrap_or_default()
+}
+
+/// 批量统计多个项目占用：项目间并行，单项目内部仍深度优先顺序遍历
+pub fn project_sizes_parallel(targets: &[(String, PathBuf)]) -> HashMap<String, u64> {
+    let results = parallel_map(targets, |(id, path)| {
+        (id.clone(), project_size_bytes(path))
+    });
+    results.into_iter().collect()
+}
+
+/// 批量刷新项目：磁盘读取放到最多 4 个线程并行，返回顺序与输入一致
+pub fn refresh_projects_parallel(projects: &[Project], engines: &[Engine]) -> Vec<Project> {
+    parallel_map(projects, |project| refresh_project(project, engines))
+}
 
 pub fn project_id_for(path: &str) -> String {
     let mut hasher = Sha1::new();
@@ -185,11 +278,8 @@ pub struct ScanCancelled;
 /// 在指定根目录下递归查找 project.godot
 pub fn find_project_dirs(
     root: &Path,
-    max_depth: u32,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<Vec<PathBuf>, ScanCancelled> {
-    use std::sync::atomic::Ordering;
-
     let mut dirs = Vec::new();
     let mut pending: Vec<(PathBuf, u32)> = vec![(root.to_path_buf(), 0)];
 
@@ -201,7 +291,7 @@ pub fn find_project_dirs(
             dirs.push(dir);
             continue;
         }
-        if depth >= max_depth {
+        if depth >= MAX_SCAN_DEPTH {
             continue;
         }
         let entries = match fs::read_dir(&dir) {
@@ -209,13 +299,19 @@ pub fn find_project_dirs(
             Err(_) => continue,
         };
         for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || SKIP_DIRS.contains(&name.as_str()) {
+            // 先判断类型再取文件名：普通文件（占绝大多数）不产生任何字符串分配
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() {
                 continue;
             }
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                pending.push((entry.path(), depth + 1));
+            let file_name = entry.file_name();
+            let name = file_name.to_string_lossy();
+            if name.starts_with('.') || SKIP_DIRS.contains(&name.as_ref()) {
+                continue;
             }
+            pending.push((entry.path(), depth + 1));
         }
     }
     Ok(dirs)
@@ -223,11 +319,10 @@ pub fn find_project_dirs(
 
 pub fn scan_roots(
     roots: &[String],
-    depth: u32,
     engines: &[Engine],
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<Vec<Project>, String> {
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let mut projects = Vec::new();
 
     for root in roots {
@@ -235,13 +330,12 @@ pub fn scan_roots(
         if !path.exists() {
             continue;
         }
-        let dirs = find_project_dirs(path, depth, cancel).map_err(|_| t("扫描已取消"))?;
+        let dirs = find_project_dirs(path, cancel).map_err(|_| t("扫描已取消"))?;
         for dir in dirs {
             let key = dir.to_string_lossy().to_lowercase();
-            if seen.contains(&key) {
+            if !seen.insert(key) {
                 continue;
             }
-            seen.push(key);
             if let Some(project) = read_project_at(&dir, engines) {
                 projects.push(project);
             }

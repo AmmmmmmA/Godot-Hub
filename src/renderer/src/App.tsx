@@ -26,6 +26,7 @@ export default function App(): JSX.Element {
   const [newProjectOpen, setNewProjectOpen] = useState(false)
   const [argsProject, setArgsProject] = useState<Project | null>(null)
   const [moduleEngine, setModuleEngine] = useState<Engine | null>(null)
+  const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(null)
 
   // 事件回调里需要用到 hub 上的 setter；hook 返回后再回填 ref，避免闭包引用未初始化的 hub
   const hubRef = useRef<GodotHub | null>(null)
@@ -43,25 +44,29 @@ export default function App(): JSX.Element {
     engines,
     projects,
     icons,
+    projectSizes,
     settings,
     env,
     envChecking,
     jobs,
     sessions,
-    logs,
     activeSessionId,
     toast,
     openProject,
     gitMap,
     gitLoading,
     scanning,
+    updateInfo,
+    updateChecking,
     setActiveSessionId,
     setOpenProjectId,
     notify,
     refreshEnv,
+    checkUpdate,
     handleCreateProject,
     handleAddProject,
     handleDropProject,
+    handleDropProjects,
     handleScan,
     handleCancelScan,
     handleEnginesScan,
@@ -72,6 +77,9 @@ export default function App(): JSX.Element {
     handleInstall,
     saveSettings,
     changeComponentsRoot,
+    changeDataRoot,
+    changeEnginesRoot,
+    changeGodotConfigRoot,
     updateProject,
     refreshGit,
     cancelJob,
@@ -92,13 +100,6 @@ export default function App(): JSX.Element {
   const activeSession = sessions.find((session) => session.id === activeSessionId)
   const activeProject = projects.find((project) => project.id === activeSession?.projectId)
 
-  const engineSummary = engines.length
-    ? t('{version} · 共 {count} 个', {
-        version: engines.filter((e) => e.isDefault)[0]?.version ?? engines[0].version,
-        count: engines.length
-      })
-    : t('尚未登记引擎')
-
   return (
     <I18nProvider locale={locale}>
       <div className="app">
@@ -107,7 +108,6 @@ export default function App(): JSX.Element {
           onNavigate={setPage}
           projectCount={projects.length}
           engineCount={engines.length}
-          engineSummary={engineSummary}
         />
 
         <main className="main">
@@ -130,11 +130,32 @@ export default function App(): JSX.Element {
           </header>
 
           <section className="content">
+            {updateInfo?.hasUpdate &&
+              updateInfo.latestVersion &&
+              dismissedUpdate !== updateInfo.latestVersion && (
+                <div className="update-banner">
+                  <span>{t('发现新版本 v{version}', { version: updateInfo.latestVersion })}</span>
+                  <div className="spacer" />
+                  <button
+                    className="btn small primary"
+                    onClick={() => void window.api.openUrl(updateInfo.releaseUrl)}
+                  >
+                    {t('前往下载')}
+                  </button>
+                  <button
+                    className="btn small ghost"
+                    onClick={() => setDismissedUpdate(updateInfo.latestVersion ?? null)}
+                  >
+                    {t('忽略')}
+                  </button>
+                </div>
+              )}
             {page === 'projects' && (
               <ProjectsPage
                 projects={projects}
                 engines={engines}
                 icons={icons}
+                sizes={projectSizes}
                 query={search}
                 scanning={scanning}
                 onScan={() => void handleScan(() => setPage('settings'))}
@@ -144,6 +165,8 @@ export default function App(): JSX.Element {
                 onEditArgs={setArgsProject}
                 onRemoveProject={(project) => void handleDropProject(project, 'remove')}
                 onDeleteProject={(project) => void handleDropProject(project, 'delete')}
+                onRemoveProjects={(list) => void handleDropProjects(list, 'remove')}
+                onDeleteProjects={(list) => void handleDropProjects(list, 'delete')}
                 onCreateNew={() => setNewProjectOpen(true)}
                 onAdd={handleAddProject}
                 onRefresh={hub.refreshProjects}
@@ -185,10 +208,26 @@ export default function App(): JSX.Element {
                 onSave={saveSettings}
                 onPickFolder={window.api.pickFolder}
                 onComponentsRootChange={changeComponentsRoot}
+                onDataRootChange={changeDataRoot}
+                onEnginesRootChange={changeEnginesRoot}
+                onGodotConfigRootChange={changeGodotConfigRoot}
                 onOpenPath={window.api.openPath}
+                updateInfo={updateInfo}
+                updateChecking={updateChecking}
+                onCheckUpdate={() => void checkUpdate(true)}
+                onOpenUrl={window.api.openUrl}
               />
             )}
           </section>
+
+          {activeSession && (
+            <LogPanel
+              session={activeSession}
+              projectName={activeProject?.name ?? t('未知项目')}
+              onClose={() => setActiveSessionId(null)}
+              onStop={() => hub.stopSession(activeSession.id)}
+            />
+          )}
         </main>
 
         {openProject && (
@@ -260,16 +299,6 @@ export default function App(): JSX.Element {
           onResume={hub.resumeJob}
           onClear={hub.clearJobs}
         />
-
-        {activeSession && (
-          <LogPanel
-            session={activeSession}
-            projectName={activeProject?.name ?? t('未知项目')}
-            logs={logs[activeSession.id] ?? []}
-            onClose={() => setActiveSessionId(null)}
-            onStop={() => hub.stopSession(activeSession.id)}
-          />
-        )}
 
         {toast && <div className={`toast ${toast.error ? 'error' : ''}`}>{toast.text}</div>}
       </div>

@@ -20,6 +20,7 @@ mod projects;
 mod state;
 mod sys;
 mod tray;
+mod update;
 
 use state::Ctx;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -101,6 +102,7 @@ pub fn run() {
             commands::project_delete,
             commands::project_refresh,
             commands::project_icons,
+            commands::project_sizes,
             commands::project_reveal,
             commands::project_git,
             commands::catalog_query,
@@ -121,9 +123,14 @@ pub fn run() {
             commands::android_packages,
             commands::settings_get,
             commands::settings_set,
+            commands::data_root_change,
+            commands::engines_root_change,
+            commands::godot_config_root_change,
             commands::pick_folder,
             commands::pick_file,
             commands::open_path,
+            commands::update_check,
+            commands::open_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Godot Hub")

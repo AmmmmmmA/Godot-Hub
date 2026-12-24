@@ -528,6 +528,8 @@ pub fn check_env_sync() -> EnvReport {
         godot_config_dir: godot_config_dir().to_string_lossy().to_string(),
         home_dir: crate::paths::home_dir().to_string_lossy().to_string(),
         app_data_dir: crate::paths::app_data_dir().to_string_lossy().to_string(),
+        engines_dir: crate::paths::engines_dir().to_string_lossy().to_string(),
+        data_root_custom: crate::paths::data_root_is_custom(),
         editor_settings: settings_files,
         components_dir: crate::paths::components_dir().to_string_lossy().to_string(),
         components_bytes,

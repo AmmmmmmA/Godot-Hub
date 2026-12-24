@@ -63,7 +63,7 @@ export function EnginesPage(props: Props): JSX.Element {
         <button className="btn primary" onClick={props.onOpenInstall}>
           <IconDownload /> {t('下载引擎')}
         </button>
-        <button className="btn" onClick={props.onScan} disabled={props.scanning}>
+        <button className="btn" onClick={props.onScan} disabled={props.scanning} title={t('扫描 Hub 引擎库与设置里的引擎搜索目录')}>
           <IconRefresh /> {props.scanning ? t('扫描中…') : t('扫描本机')}
         </button>
         <button className="btn ghost" onClick={props.onAdd}>
@@ -76,7 +76,7 @@ export function EnginesPage(props: Props): JSX.Element {
       {sorted.length === 0 ? (
         <div className="empty">
           <h3>{t('引擎库是空的')}</h3>
-          <p>{t('先扫描本机已有的 Godot，或从官方下载一个新版本。')}</p>
+          <p>{t('先从官方下载一个版本，或用「添加本地 exe / Godot.app」登记本机已有的引擎。')}</p>
         </div>
       ) : (
         <div className="panel">

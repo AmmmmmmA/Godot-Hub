@@ -8,12 +8,13 @@ import type {
   GitInfo,
   Job,
   LaunchMode,
-  LogLine,
   Project,
   Session,
-  Settings
+  Settings,
+  UpdateInfo
 } from '../../../shared/types'
 import { errText } from '../lib/format'
+import { formatBytes } from '../../../shared/parsers'
 
 export interface GodotHubOptions {
   /** 托盘 / 二次启动等来自后端的「打开项目」事件：页面跳转由视图层决定 */
@@ -32,37 +33,59 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
   const [projects, setProjects] = useState<Project[]>([])
   /** 项目 id → 图标 data URL：从后端按需拉取后缓存在前端，避免每次列表变更都传整包 base64 */
   const [icons, setIcons] = useState<Record<string, string>>({})
+  /** 项目 id → 占用空间（字节，不含 .godot / .git 等生成目录），按需后台统计 */
+  const [projectSizes, setProjectSizes] = useState<Record<string, number>>({})
+  const sizeRequested = useRef<Set<string>>(new Set())
   const [settings, setSettings] = useState<Settings | null>(null)
   const [env, setEnv] = useState<EnvReport | null>(null)
   const [envChecking, setEnvChecking] = useState(false)
   const [jobs, setJobs] = useState<Job[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
-  const [logs, setLogs] = useState<Record<string, LogLine[]>>({})
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null)
   const [openProjectId, setOpenProjectId] = useState<string | null>(null)
   const [gitMap, setGitMap] = useState<Record<string, GitInfo | null>>({})
   const [gitLoading, setGitLoading] = useState(false)
   const [scanning, setScanning] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [updateChecking, setUpdateChecking] = useState(false)
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** 日志事件批量合并：先攒进 ref，再定时一次性写进 state，避免每行日志都重渲染整棵树 */
-  const pendingLogs = useRef<Record<string, LogLine[]>>({})
-  const logFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const locale: Locale = settings?.language ?? DEFAULT_LOCALE
   const t = useMemo(() => makeT(locale), [locale])
   /** 订阅回调在挂载时就闭包了当时的 t，语言切换后用 ref 拿最新的 */
   const tRef = useRef(t)
   tRef.current = t
-  /** 订阅回调里要判断哪些会话还在跑，闭包里拿不到最新 state，用 ref 同步一份 */
-  const sessionsRef = useRef<Session[]>([])
-  sessionsRef.current = sessions
 
   const notify = (text: string, error = false): void => {
     setToast({ text, error })
     if (toastTimer.current) clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => setToast(null), error ? 5000 : 2800)
+  }
+
+  /** 检查 GitHub Releases 是否有新版本；manual=true 时把结果 / 失败原因用 toast 告诉用户 */
+  const checkUpdate = async (manual = false): Promise<UpdateInfo | null> => {
+    setUpdateChecking(true)
+    try {
+      const info = await window.api.updateCheck()
+      setUpdateInfo(info)
+      if (manual) {
+        notify(
+          info.hasUpdate && info.latestVersion
+            ? t('发现新版本 v{version}', { version: info.latestVersion })
+            : info.latestVersion
+              ? t('已是最新版本')
+              : t('GitHub 上暂时没有公开版本')
+        )
+      }
+      return info
+    } catch (error) {
+      if (manual) notify(t('检查更新失败：{error}', { error: errText(error) }), true)
+      return null
+    } finally {
+      setUpdateChecking(false)
+    }
   }
 
   /** 体检会全盘扫 Android SDK / JDK，所以要「检查中」反馈；main 侧还有 30 秒缓存，force 才真扫 */
@@ -92,6 +115,7 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
       setJobs(jobList)
       setSessions(sessionList)
       void refreshEnv()
+      void checkUpdate()
     })()
 
     const offChanged = window.api.onChanged((payload) => {
@@ -112,46 +136,8 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
       }
     })
 
-    const offLog = window.api.onLog((line) => {
-      const bucket = pendingLogs.current[line.sessionId]
-      if (bucket) bucket.push(line)
-      else pendingLogs.current[line.sessionId] = [line]
-      if (logFlushTimer.current) return
-      logFlushTimer.current = setTimeout(() => {
-        logFlushTimer.current = null
-        const batch = pendingLogs.current
-        pendingLogs.current = {}
-        setLogs((prev) => {
-          const next = { ...prev }
-          for (const [sessionId, lines] of Object.entries(batch)) {
-            const merged = [...(next[sessionId] ?? []), ...lines]
-            next[sessionId] = merged.length > 2000 ? merged.slice(-2000) : merged
-          }
-          return next
-        })
-      }, 80)
-    })
-
     const offExit = window.api.onSessionExit((session) => {
       setSessions((prev) => prev.map((item) => (item.id === session.id ? session : item)))
-      // 日志内存回收：只保留仍在运行的会话 + 刚退出的这个（面板可能还开着），其余已退出会话的日志清掉
-      const keep = new Set(
-        sessionsRef.current
-          .filter((item) => item.running && item.id !== session.id)
-          .map((item) => item.id)
-      )
-      keep.add(session.id)
-      setLogs((prev) => {
-        const keys = Object.keys(prev)
-        const alive = keys.filter((id) => keep.has(id))
-        if (alive.length === keys.length) return prev
-        const next: Record<string, LogLine[]> = {}
-        for (const id of alive) next[id] = prev[id]
-        return next
-      })
-      for (const id of Object.keys(pendingLogs.current)) {
-        if (!keep.has(id)) delete pendingLogs.current[id]
-      }
       const current = tRef.current
       notify(current('进程已退出（退出码 {code}）', { code: session.exitCode ?? 0 }), Boolean(session.exitCode))
     })
@@ -163,12 +149,8 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
     return () => {
       offChanged()
       offJob()
-      offLog()
       offExit()
       offOpenProject()
-      if (logFlushTimer.current) clearTimeout(logFlushTimer.current)
-      logFlushTimer.current = null
-      pendingLogs.current = {}
     }
   }, [])
 
@@ -201,6 +183,39 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
       cancelled = true
     }
   }, [projects, icons])
+
+  // 项目体积按需统计：只请求还没算过的项目；项目被移除 / 删除后清掉缓存
+  useEffect(() => {
+    const alive = new Set(projects.map((project) => project.id))
+    for (const id of [...sizeRequested.current]) {
+      if (!alive.has(id)) sizeRequested.current.delete(id)
+    }
+    setProjectSizes((prev) => {
+      const stale = Object.keys(prev).filter((id) => !alive.has(id))
+      if (!stale.length) return prev
+      const next = { ...prev }
+      for (const id of stale) delete next[id]
+      return next
+    })
+
+    const wanted = projects
+      .filter((project) => !project.missing && !sizeRequested.current.has(project.id))
+      .map((project) => project.id)
+    if (!wanted.length) return
+    for (const id of wanted) sizeRequested.current.add(id)
+    window.api
+      .projectSizes(wanted)
+      .then((loaded) => {
+        const fresh: Record<string, number> = {}
+        for (const [id, bytes] of Object.entries(loaded)) {
+          if (alive.has(id)) fresh[id] = bytes
+        }
+        if (Object.keys(fresh).length) setProjectSizes((prev) => ({ ...prev, ...fresh }))
+      })
+      .catch(() => {
+        for (const id of wanted) sizeRequested.current.delete(id)
+      })
+  }, [projects])
 
   const openProject = projects.find((project) => project.id === openProjectId)
 
@@ -237,7 +252,7 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
    * 移除 / 删除项目：确认提示统一放这里，列表行和详情抽屉共用同一套逻辑，
    * 免得两处文案和副作用各写一遍还不一致
    */
-  const handleDropProject = async (project: Project, mode: 'remove' | 'delete'): Promise<void> => {
+  const handleDropProject = async (project: Project, mode: 'remove' | 'delete'): Promise<boolean> => {
     const message =
       mode === 'delete'
         ? t(
@@ -247,7 +262,7 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
         : t('从列表中移除「{name}」？\n\n只取消 Godot Hub 的登记，磁盘上的项目文件不会被删除。', {
             name: project.name
           })
-    if (!window.confirm(message)) return
+    if (!window.confirm(message)) return false
 
     try {
       if (mode === 'delete') await window.api.projectDelete(project.id)
@@ -259,8 +274,60 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
           ? t('已删除 {name}，目录已移入回收站', { name: project.name })
           : t('已从列表移除 {name}，磁盘文件保留', { name: project.name })
       )
+      return true
     } catch (error) {
       notify(errText(error), true)
+      return false
+    }
+  }
+
+  /** 批量移除 / 删除：确认提示只弹一次，逐个处理并汇总失败数量 */
+  const handleDropProjects = async (targets: Project[], mode: 'remove' | 'delete'): Promise<void> => {
+    if (!targets.length) return
+    if (targets.length === 1) {
+      await handleDropProject(targets[0], mode)
+      return
+    }
+    const count = targets.length
+    const names = targets.map((project) => project.name).join(t('、'))
+    const message =
+      mode === 'delete'
+        ? t(
+            '删除所选 {count} 个项目及整个目录？\n\n{names}\n\n目录会移入回收站，可用「还原」找回；在 Hub 内无法撤销。',
+            { count, names }
+          )
+        : t('从列表中移除所选 {count} 个项目？\n\n只取消 Godot Hub 的登记，磁盘上的项目文件不会被删除。', {
+            count
+          })
+    if (!window.confirm(message)) return
+
+    const failed: string[] = []
+    for (const project of targets) {
+      try {
+        if (mode === 'delete') await window.api.projectDelete(project.id)
+        else await window.api.projectRemove(project.id)
+        if (openProjectId === project.id) setOpenProjectId(null)
+      } catch {
+        failed.push(project.name)
+      }
+    }
+    setProjects(await window.api.projectsList())
+    const done = count - failed.length
+    if (failed.length === 0) {
+      notify(
+        mode === 'delete'
+          ? t('已删除 {count} 个项目，目录已移入回收站', { count })
+          : t('已移除 {count} 个项目，磁盘文件保留', { count })
+      )
+    } else {
+      notify(
+        t('完成 {done} 个，{failed} 个失败：{names}', {
+          done,
+          failed: failed.length,
+          names: failed.join(t('、'))
+        }),
+        true
+      )
     }
   }
 
@@ -344,7 +411,6 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
       const session = await window.api.launchStart({ projectId, mode, engineId })
       setSessions((prev) => [...prev.filter((item) => item.id !== session.id), session])
       setActiveSessionId(session.id)
-      setLogs((prev) => ({ ...prev, [session.id]: [] }))
       setProjects(await window.api.projectsList())
       notify(t('已启动 {name}', { name: project.name }))
     } catch (error) {
@@ -412,6 +478,44 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
     }
   }
 
+  const changeDataRoot = async (root: string): Promise<void> => {
+    try {
+      const result = await window.api.dataRootChange(root)
+      void refreshEnv()
+      if (result.from === result.to) notify(t('数据目录没有变化'))
+      else notify(t('已迁移 {size} 到 {to}', { size: formatBytes(result.movedBytes), to: result.to }))
+    } catch (error) {
+      notify(errText(error), true)
+    }
+  }
+
+  const changeEnginesRoot = async (root: string, moveExisting: boolean): Promise<void> => {
+    try {
+      const result = await window.api.enginesRootChange(root, moveExisting)
+      setSettings(await window.api.settingsGet())
+      setEngines(await window.api.enginesList())
+      void refreshEnv()
+      if (result.from === result.to) notify(t('引擎安装库位置没有变化'))
+      else if (moveExisting) notify(t('已迁移 {size} 到 {to}', { size: formatBytes(result.movedBytes), to: result.to }))
+      else notify(t('引擎安装库已切换到 {to}，旧引擎留在原处', { to: result.to }))
+    } catch (error) {
+      notify(errText(error), true)
+    }
+  }
+
+  const changeGodotConfigRoot = async (root: string): Promise<void> => {
+    try {
+      const result = await window.api.godotConfigRootChange(root)
+      setSettings(await window.api.settingsGet())
+      void refreshEnv()
+      if (result.from === result.to) notify(t('Godot 配置目录没有变化'))
+      else if (root.trim() === '') notify(t('Godot 配置目录已恢复默认（{to}）', { to: result.to }))
+      else notify(t('Godot 配置目录已切换到 {to}', { to: result.to }))
+    } catch (error) {
+      notify(errText(error), true)
+    }
+  }
+
   /** 项目抽屉里改属性（标签 / 收藏 / 引擎绑定等）：保存后刷新列表与 Git 状态 */
   const updateProject = async (projectId: string, patch: Partial<Project>): Promise<void> => {
     await window.api.projectUpdate(projectId, patch)
@@ -452,12 +556,12 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
     engines,
     projects,
     icons,
+    projectSizes,
     settings,
     env,
     envChecking,
     jobs,
     sessions,
-    logs,
     activeSessionId,
     toast,
     openProjectId,
@@ -465,14 +569,18 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
     gitMap,
     gitLoading,
     scanning,
+    updateInfo,
+    updateChecking,
     // 简单动作
     setActiveSessionId,
     setOpenProjectId,
     notify,
     refreshEnv,
+    checkUpdate,
     handleCreateProject,
     handleAddProject,
     handleDropProject,
+    handleDropProjects,
     handleScan,
     handleCancelScan,
     handleEnginesScan,
@@ -483,6 +591,9 @@ export function useGodotHub({ onOpenProject }: GodotHubOptions) {
     handleInstall,
     saveSettings,
     changeComponentsRoot,
+    changeDataRoot,
+    changeEnginesRoot,
+    changeGodotConfigRoot,
     updateProject,
     refreshGit,
     cancelJob,

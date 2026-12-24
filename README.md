@@ -18,8 +18,8 @@ Godot has no official hub. Engines end up scattered across `Downloads`, `D:\Godo
 
 | Area | What it does |
 | --- | --- |
-| **Engine library** | Scans the engine library, `Downloads`, `Desktop`, `Documents`, `Program Files`, and any `<drive>:\Godot` (on macOS: the engine library, `/Applications`, `~/Applications`, `Downloads`, `Desktop`, `Documents`, recognizing `Godot.app` bundles); probes the real version / channel / monorepo build via `--version`; add any `.exe` / `Godot.app` manually, set default, reveal in Finder / Explorer, remove |
-| **Project library** | Vertical rows in the Unity Hub idiom: one click opens the project drawer, a `•••` menu holds everything else (details, reveal in Explorer, launch arguments, remove from list, delete to recycle bin). Drop or pick a `project.godot` to add, recursive scan per root (skips `.godot`, `.git`, `node_modules`), search by name / path / version / tag, tags, Git branch + dirty flag, missing-folder detection, `icon.svg` rendered as cover |
+| **Engine library** | Scans the Hub engine library plus any engine search folders you add in Settings (no implicit scanning of `Downloads`, `Desktop`, `Documents`, `Program Files` or drive roots); probes the real version / channel / mono build via `--version` (on macOS it runs the binary inside `Godot.app`); add any `.exe` / `Godot.app` manually, set default, reveal in Finder / Explorer, remove |
+| **Project library** | Vertical rows in the Unity Hub idiom: one click opens the project drawer, a `•••` menu holds everything else (details, reveal in Explorer, launch arguments, remove from list, delete to recycle bin). Drop or pick a `project.godot` to add, recursive scan per root (fixed depth cap, skips `.godot`, `.git`, `node_modules`), search by name / path / version / tag, multi-select bulk remove/delete, sort by default / recently opened / name / engine version / size, per-project size display (excluding generated folders), tags, Git branch + dirty flag, missing-folder detection, `icon.svg` rendered as cover |
 | **Launcher** | Edit / Run / Debug modes, version-mismatch confirmation, live stdout/stderr panel, process-tree kill, one instance per project |
 | **Per-project launch arguments** | Each project can carry its own CLI flags; they are appended after the mode flag on every launch. Shell-style splitting keeps Windows paths intact, quotes are validated before saving, and the dialog previews the exact argv |
 | **Toolchains (per platform)** | Tabs for Windows / macOS / Android / iOS / Web (the macOS export tab only appears on a macOS host, and the iOS tab reports whether Xcode is ready), each reporting only its own gaps. Godot editor settings are listed per engine version with a row-level write-back of the Android SDK and JDK paths; One toolbar button fills whatever the current tab is missing |
@@ -28,7 +28,7 @@ Godot has no official hub. Engines end up scattered across `Downloads`, `D:\Godo
 | **Download queue** | Two concurrent jobs, every phase visible (queued / downloading / verifying / extracting / done / failed), pause with frozen bytes, resume with `Range`, cancel, retry |
 | **Environment check** | .NET SDK, JDK, Android SDK (single active root, other roots listed as unused), export templates, Gradle wrapper caches, Git, disk space — cached for 30 s so switching tabs does not re-scan the disk |
 | **New project** | Pick engine version + template (empty / 2D / 3D) + renderer (Forward+ / Mobile / Compatibility, GLES3 / GLES2 on 3.x) + C#; generates `project.godot`, `.gitignore`, optional `main.tscn`, registers it and opens its drawer |
-| **Desktop integration** | Tray with recent projects, single instance, close-to-tray, dark theme |
+| **Desktop integration** | Tray with recent projects, single instance, close-to-tray, dark theme; checks GitHub Releases on startup and shows a banner with a download link when a newer version exists |
 | **Interface language** | Simplified Chinese and English; switching in Settings applies instantly to every page, dialog and error message (the main process follows too), and the first launch follows the system locale |
 
 ### Screenshots
@@ -109,11 +109,11 @@ npm run build            # .app + .dmg into src-tauri/target/release/bundle/
 
 | Content | Windows | macOS |
 | --- | --- | --- |
-| Settings and index | `%APPDATA%\GodotHub\godothub.json` | `~/Library/Application Support/GodotHub/godothub.json` |
-| Catalog and download cache | `%APPDATA%\GodotHub\store\` | `~/Library/Application Support/GodotHub/store/` |
-| Engine library | `%LOCALAPPDATA%\GodotHub\engines\<slug>\` | `~/Library/Application Support/GodotHub/engines/<slug>/` |
+| Settings and index | default `%APPDATA%\GodotHub\godothub.json`, movable in Settings (the custom path is stored in `data-root.txt` under the default folder) | default `~/Library/Application Support/GodotHub/godothub.json`, movable in Settings |
+| Catalog and download cache | follows the settings folder (`store\`) | follows the settings folder (`store/`) |
+| Engine library | default `%LOCALAPPDATA%\GodotHub\engines\<slug>\`, movable in Settings with migration of existing engines | default `~/Library/Application Support/GodotHub/engines/<slug>/`, movable in Settings |
 | Toolchain components | default `%LOCALAPPDATA%\GodotHub\components\`, movable (`settings.componentsRoot`) | default `~/Library/Application Support/GodotHub/components/`, movable |
-| Export templates / editor settings | `%APPDATA%\Godot\export_templates\<version>\` | `~/Library/Application Support/Godot/export_templates/<version>/` |
+| Export templates / editor settings (Godot config folder) | default `%APPDATA%\Godot\`, movable in Settings; the old path is kept as a directory junction so Godot needs no changes | default `~/Library/Application Support/Godot/`, movable in Settings; the old path is kept as a symlink |
 
 Nothing is written into your project directories.
 
@@ -122,7 +122,7 @@ Nothing is written into your project directories.
 - Windows x64 and macOS are supported; Linux is not adapted yet (engine entries can be registered, but launch paths are not tuned for it).
 - macOS packages must be built on a Mac or a macOS CI runner (the repo ships a `release.yml` workflow); Windows cannot cross-build the `.dmg`.
 - Unsigned builds — SmartScreen and some AVs will complain.
-- No in-app auto-update yet; new versions are installed by downloading the next release.
+- No one-click in-app self-update yet: the app checks GitHub Releases on startup and shows a banner, but installing a new version still means downloading the installer from the Release page (a published public release is required for detection).
 - Editor settings backup / switching, custom templates and project groups are not implemented yet.
 - The catalog depends on public Godot endpoints; when they are unreachable the list is served from the 6-hour cache.
 

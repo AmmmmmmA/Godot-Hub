@@ -5,7 +5,8 @@ use crate::i18n::{t, t_params};
 use crate::model::{CreateProjectInput, GitInfo, Project};
 use crate::parsers::pick_engine_for_project;
 use crate::projects::{
-    create_project, load_icon_data_url, read_project_at, refresh_project, scan_roots,
+    create_project, load_icon_data_url, project_sizes_parallel, read_project_at,
+    refresh_projects_parallel, scan_roots,
 };
 use crate::state::Ctx;
 use crate::sys::run_ok;
@@ -18,12 +19,18 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-pub fn projects_list(state: State<'_, Arc<Ctx>>) -> Result<Vec<Project>, String> {
-    let mut projects = state.db.lock().map_err(|_| lock_err())?.projects();
-    for project in projects.iter_mut() {
-        project.missing = !Path::new(&project.path).join("project.godot").exists();
-    }
-    Ok(projects)
+pub async fn projects_list(state: State<'_, Arc<Ctx>>) -> Result<Vec<Project>, String> {
+    let ctx = Arc::clone(&state);
+    // 逐个项目 stat project.godot 属于磁盘 I/O，放到阻塞线程，别卡住 IPC / 界面
+    tokio::task::spawn_blocking(move || -> Result<Vec<Project>, String> {
+        let mut projects = ctx.db.lock().map_err(|_| lock_err())?.projects();
+        for project in projects.iter_mut() {
+            project.missing = !Path::new(&project.path).join("project.godot").exists();
+        }
+        Ok(projects)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -115,35 +122,44 @@ pub async fn project_scan(
         flag
     };
 
-    let depth = settings.scan_depth;
     let engines = ctx.db.lock().map_err(|_| lock_err())?.engines();
     let flag = Arc::clone(&cancel);
-    let found = tokio::task::spawn_blocking(move || scan_roots(&roots, depth, &engines, &flag))
+    let found = tokio::task::spawn_blocking(move || scan_roots(&roots, &engines, &flag))
         .await
         .map_err(|e| e.to_string())??;
 
     let mut added = 0usize;
     {
         let mut db = ctx.db.lock().map_err(|_| lock_err())?;
+        // 建 id → 下标索引：扫描大目录时避免每个项目都线性 find 一遍导致 O(n²)
+        let mut index: HashMap<String, usize> = db
+            .data
+            .projects
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.clone(), i))
+            .collect();
         for project in found {
-            match db.data.projects.iter().find(|p| p.id == project.id).cloned() {
-                Some(existing) => {
+            match index.get(&project.id).copied() {
+                Some(i) => {
+                    let existing = &db.data.projects[i];
                     let mut merged = project;
-                    merged.tags = existing.tags;
+                    merged.tags = existing.tags.clone();
                     merged.favorite = existing.favorite;
                     // 启动参数只存在 Hub 里，重扫一遍不该把它冲掉
-                    merged.args = existing.args;
+                    merged.args = existing.args.clone();
                     if existing.engine_locked == Some(true) {
-                        merged.engine_id = existing.engine_id;
+                        merged.engine_id = existing.engine_id.clone();
                     }
                     merged.engine_locked = Some(existing.engine_locked.unwrap_or(false));
                     merged.open_count = existing.open_count;
                     merged.last_opened_at = existing.last_opened_at;
                     merged.added_at = existing.added_at;
-                    db.upsert_project(merged);
+                    db.data.projects[i] = merged;
                 }
                 None => {
-                    db.upsert_project(project);
+                    index.insert(project.id.clone(), db.data.projects.len());
+                    db.data.projects.push(project);
                     added += 1;
                 }
             }
@@ -232,13 +248,10 @@ pub fn project_update(
 #[tauri::command]
 pub fn project_remove(state: State<'_, Arc<Ctx>>, id: String) -> Result<bool, String> {
     let ctx = Arc::clone(&state);
-    let exists = ctx
-        .db
-        .lock()
-        .map_err(|_| lock_err())?
-        .projects()
-        .iter()
-        .any(|p| p.id == id);
+    let exists = {
+        let db = ctx.db.lock().map_err(|_| lock_err())?;
+        db.data.projects.iter().any(|p| p.id == id)
+    };
     if !exists {
         return Ok(false);
     }
@@ -258,14 +271,15 @@ pub fn project_remove(state: State<'_, Arc<Ctx>>, id: String) -> Result<bool, St
 #[tauri::command]
 pub async fn project_delete(state: State<'_, Arc<Ctx>>, id: String) -> Result<bool, String> {
     let ctx = Arc::clone(&state);
-    let project = ctx
-        .db
-        .lock()
-        .map_err(|_| lock_err())?
-        .projects()
-        .into_iter()
-        .find(|p| p.id == id)
-        .ok_or_else(|| t("项目已不在列表中"))?;
+    let project = {
+        let db = ctx.db.lock().map_err(|_| lock_err())?;
+        db.data
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+            .ok_or_else(|| t("项目已不在列表中"))?
+    };
 
     if ctx.launcher.is_project_running(&id).is_some() {
         return Err(t("项目正在运行，请先关闭编辑器或终止进程"));
@@ -312,23 +326,35 @@ pub async fn project_delete(state: State<'_, Arc<Ctx>>, id: String) -> Result<bo
 #[tauri::command]
 pub async fn project_refresh(state: State<'_, Arc<Ctx>>) -> Result<Vec<Project>, String> {
     let ctx = Arc::clone(&state);
-    // 刷新要读每个项目的 project.godot 和图标，属于磁盘 I/O，放到阻塞线程，别卡住界面线程
+    // 先在锁内取快照，磁盘读取放在锁外并行做，避免刷新期间卡住其它命令和界面
+    let (snapshot, engines) = {
+        let db = ctx.db.lock().map_err(|_| lock_err())?;
+        (db.data.projects.clone(), db.engines())
+    };
     let ctx_for_task = Arc::clone(&ctx);
-    let projects = tokio::task::spawn_blocking(move || -> Result<Vec<Project>, String> {
+    let updated = tokio::task::spawn_blocking(move || refresh_projects_parallel(&snapshot, &engines))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let projects = {
         let mut db = ctx_for_task.db.lock().map_err(|_| lock_err())?;
-        let engines = db.engines();
-        let updated: Vec<Project> = db
-            .data
-            .projects
-            .iter()
-            .map(|project| refresh_project(project, &engines))
-            .collect();
-        db.data.projects = updated;
+        for refreshed in updated {
+            if let Some(slot) = db.data.projects.iter_mut().find(|p| p.id == refreshed.id) {
+                // 只覆盖磁盘检测字段，保留刷新期间用户可能改过的标签 / 收藏 / 启动参数 / 手动绑定
+                slot.name = refreshed.name;
+                slot.detected = refreshed.detected;
+                slot.missing = refreshed.missing;
+                if refreshed.has_icon {
+                    slot.has_icon = true;
+                }
+                if slot.engine_locked != Some(true) {
+                    slot.engine_id = refreshed.engine_id;
+                }
+            }
+        }
         db.flush();
-        Ok(db.projects())
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+        db.projects()
+    };
     ctx.notify_change();
     Ok(projects)
 }
@@ -336,57 +362,85 @@ pub async fn project_refresh(state: State<'_, Arc<Ctx>>) -> Result<Vec<Project>,
 /// 按需批量拉取项目图标（data URL）：图标不进 Project 结构，也不随 evt:changed 广播；
 /// 只返回确实登记在册的项目，避免被当成任意文件读取入口
 #[tauri::command]
-pub fn project_icons(
+pub async fn project_icons(
     state: State<'_, Arc<Ctx>>,
     ids: Vec<String>,
 ) -> Result<HashMap<String, String>, String> {
-    let known: HashSet<String> = state
-        .db
-        .lock()
-        .map_err(|_| lock_err())?
-        .projects()
-        .into_iter()
-        .map(|project| project.id)
-        .collect();
-    let mut icons = HashMap::new();
-    for id in ids {
-        if !known.contains(&id) {
-            continue;
+    let ctx = Arc::clone(&state);
+    // 读图标缓存文件是磁盘 I/O，放到阻塞线程；锁内只挑出本次请求的 id，不整表克隆项目
+    tokio::task::spawn_blocking(move || -> Result<HashMap<String, String>, String> {
+        let wanted: HashSet<String> = ids.into_iter().collect();
+        let known: Vec<String> = {
+            let db = ctx.db.lock().map_err(|_| lock_err())?;
+            db.data
+                .projects
+                .iter()
+                .filter(|project| wanted.contains(&project.id))
+                .map(|project| project.id.clone())
+                .collect()
+        };
+        let mut icons = HashMap::new();
+        for id in known {
+            if let Some(data_url) = load_icon_data_url(&id) {
+                icons.insert(id, data_url);
+            }
         }
-        if let Some(data_url) = load_icon_data_url(&id) {
-            icons.insert(id, data_url);
-        }
-    }
-    Ok(icons)
+        Ok(icons)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// 按项目 id 统计占用空间（跳过 .godot / .git 等生成目录）；只统计登记在册的项目
+#[tauri::command]
+pub async fn project_sizes(
+    state: State<'_, Arc<Ctx>>,
+    ids: Vec<String>,
+) -> Result<HashMap<String, u64>, String> {
+    let wanted: HashSet<String> = ids.into_iter().collect();
+    let targets: Vec<(String, PathBuf)> = {
+        let db = state.db.lock().map_err(|_| lock_err())?;
+        db.data
+            .projects
+            .iter()
+            .filter(|project| wanted.contains(&project.id))
+            .map(|project| (project.id.clone(), PathBuf::from(&project.path)))
+            .collect()
+    };
+
+    tokio::task::spawn_blocking(move || project_sizes_parallel(&targets))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn project_reveal(state: State<'_, Arc<Ctx>>, id: String) -> Result<(), String> {
-    let project = state
-        .db
-        .lock()
-        .map_err(|_| lock_err())?
-        .projects()
-        .into_iter()
-        .find(|p| p.id == id);
-    if let Some(project) = project {
-        let _ = tauri_plugin_opener::open_path(project.path, None::<&str>);
+    let path = {
+        let db = state.db.lock().map_err(|_| lock_err())?;
+        db.data
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.path.clone())
+    };
+    if let Some(path) = path {
+        let _ = tauri_plugin_opener::open_path(path, None::<&str>);
     }
     Ok(())
 }
 
 #[tauri::command]
 pub async fn project_git(state: State<'_, Arc<Ctx>>, id: String) -> Result<Option<GitInfo>, String> {
-    let project = state
-        .db
-        .lock()
-        .map_err(|_| lock_err())?
-        .projects()
-        .into_iter()
-        .find(|p| p.id == id);
-    let Some(project) = project else { return Ok(None) };
-
-    let path = project.path.clone();
+    let Some(path) = ({
+        let db = state.db.lock().map_err(|_| lock_err())?;
+        db.data
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .map(|project| project.path.clone())
+    }) else {
+        return Ok(None);
+    };
     // 三条 git 命令互不依赖：同一个阻塞任务里并行跑，三次进程启动只花一份等待时间
     let (branch, status, remote) = tokio::task::spawn_blocking(move || {
         let path = path.as_str();

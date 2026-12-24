@@ -24,8 +24,11 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn new(app: AppHandle) -> Arc<Self> {
+        crate::paths::init_data_root();
         let db = Db::load();
         crate::paths::set_components_root(&db.settings().components_root);
+        crate::paths::set_engines_root(&db.settings().engines_root);
+        crate::paths::set_godot_config_root(&db.settings().godot_config_root);
         crate::i18n::set_locale(&db.settings().language);
 
         let jobs = JobCenter::new(app.clone());

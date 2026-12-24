@@ -55,6 +55,7 @@ const api: GodotHubApi = {
   projectReveal: (id) => call('project_reveal', { id }),
   projectGit: (id) => call('project_git', { id }),
   projectIcons: (ids) => call('project_icons', { ids }),
+  projectSizes: (ids) => call('project_sizes', { ids }),
 
   catalog: (force) => call('catalog_query', { payload: { force: Boolean(force) } }),
   install: (item) => call('install_start', { item }),
@@ -83,6 +84,11 @@ const api: GodotHubApi = {
   pickFolder: () => call('pick_folder'),
   pickFile: () => call('pick_file'),
   openPath: (path) => call('open_path', { path }),
+  openUrl: (url) => call('open_url', { url }),
+  updateCheck: () => call('update_check'),
+  dataRootChange: (root) => call('data_root_change', { root }),
+  enginesRootChange: (root, moveExisting) => call('engines_root_change', { root, moveExisting }),
+  godotConfigRootChange: (root) => call('godot_config_root_change', { root }),
 
   onJob: (cb: (job: Job) => void) => subscribe('evt:job', cb),
   onLog: (cb: (line: LogLine) => void) => subscribe('evt:log', cb),

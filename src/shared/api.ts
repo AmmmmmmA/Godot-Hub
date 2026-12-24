@@ -12,6 +12,7 @@ import type {
   Session,
   Settings
 } from './types'
+import type { UpdateInfo, RootChangeResult } from './types'
 
 export interface GodotHubApi {
   enginesList: () => Promise<Engine[]>
@@ -34,6 +35,8 @@ export interface GodotHubApi {
   projectGit: (id: string) => Promise<GitInfo | null>
   /** 按项目 id 批量取图标 data URL，只返回有图标且登记在册的项目 */
   projectIcons: (ids: string[]) => Promise<Record<string, string>>
+  /** 按项目 id 批量统计占用空间（字节，不含 .godot / .git 等生成目录） */
+  projectSizes: (ids: string[]) => Promise<Record<string, number>>
 
   catalog: (force?: boolean) => Promise<CatalogItem[]>
   install: (item: CatalogItem) => Promise<Job>
@@ -69,6 +72,11 @@ export interface GodotHubApi {
   pickFolder: () => Promise<string | null>
   pickFile: () => Promise<string | null>
   openPath: (path: string) => Promise<boolean>
+  openUrl: (url: string) => Promise<boolean>
+  updateCheck: () => Promise<UpdateInfo>
+  dataRootChange: (root: string) => Promise<RootChangeResult>
+  enginesRootChange: (root: string, moveExisting: boolean) => Promise<RootChangeResult>
+  godotConfigRootChange: (root: string) => Promise<RootChangeResult>
 
   onJob: (cb: (job: Job) => void) => () => void
   onLog: (cb: (line: LogLine) => void) => () => void

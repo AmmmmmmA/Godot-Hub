@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { LOCALES, type Locale } from '../../../shared/i18n'
 import { formatBytes } from '../../../shared/parsers'
-import type { EnvReport, Settings } from '../../../shared/types'
+import type { EnvReport, Settings, UpdateInfo } from '../../../shared/types'
 import { useT } from '../i18n'
 import { IconFolder, IconTrash } from '../components/icons'
 
@@ -11,7 +11,14 @@ interface Props {
   onSave: (patch: Partial<Settings>) => void
   onPickFolder: () => Promise<string | null>
   onComponentsRootChange: (root: string, moveExisting: boolean) => Promise<void>
+  onDataRootChange: (root: string) => Promise<void>
+  onEnginesRootChange: (root: string, moveExisting: boolean) => Promise<void>
+  onGodotConfigRootChange: (root: string) => Promise<void>
   onOpenPath: (path: string) => Promise<boolean>
+  updateInfo: UpdateInfo | null
+  updateChecking: boolean
+  onCheckUpdate: () => void
+  onOpenUrl: (url: string) => Promise<boolean>
 }
 
 export function SettingsPage({
@@ -20,7 +27,14 @@ export function SettingsPage({
   onSave,
   onPickFolder,
   onComponentsRootChange,
-  onOpenPath
+  onDataRootChange,
+  onEnginesRootChange,
+  onGodotConfigRootChange,
+  onOpenPath,
+  updateInfo,
+  updateChecking,
+  onCheckUpdate,
+  onOpenUrl
 }: Props): JSX.Element {
   const t = useT()
   /** Windows 用反斜杠、macOS 用正斜杠；路径优先取后端实测值 */
@@ -29,7 +43,10 @@ export function SettingsPage({
   const componentsDir = env?.componentsDir ?? ''
   const componentsBytes = env?.componentsBytes ?? 0
   const configFile = env ? joinPath(env.appDataDir, 'godothub.json') : '—'
-  const enginesDir = env ? joinPath(env.disk.path, 'engines') : '—'
+  const enginesDir = env?.enginesDir ?? '—'
+  const dataRootCustom = Boolean(env?.dataRootCustom)
+  const enginesRootCustom = Boolean(settings.enginesRoot?.trim())
+  const godotConfigCustom = Boolean(settings.godotConfigRoot?.trim())
 
   const changeComponentsDir = async (): Promise<void> => {
     const picked = await onPickFolder()
@@ -57,6 +74,65 @@ export function SettingsPage({
     if (!picked) return
     if (settings.extraEngineRoots.includes(picked)) return
     onSave({ extraEngineRoots: [...settings.extraEngineRoots, picked] })
+  }
+
+  const changeDataDir = async (): Promise<void> => {
+    const picked = await onPickFolder()
+    if (!picked || !env) return
+    if (picked === env.appDataDir) return
+    if (
+      !window.confirm(
+        t(
+          '将把配置与索引（godothub.json、图标与下载缓存）迁移到 {path}，原目录内容会被删除；请先等待下载任务结束。继续？',
+          { path: picked }
+        )
+      )
+    ) {
+      return
+    }
+    await onDataRootChange(picked)
+  }
+
+  const resetDataDir = async (): Promise<void> => {
+    if (!window.confirm(t('恢复默认数据目录？会把配置与索引迁回默认位置。'))) return
+    await onDataRootChange('')
+  }
+
+  const changeEnginesDir = async (): Promise<void> => {
+    const picked = await onPickFolder()
+    if (!picked || picked === enginesDir) return
+    const move = window.confirm(
+      t(
+        '把现有引擎一起迁移到新位置？\n\n确定：复制到新位置并删除旧文件\n取消：只改位置，旧引擎留在原处'
+      )
+    )
+    await onEnginesRootChange(picked, move)
+  }
+
+  const resetEnginesDir = async (): Promise<void> => {
+    if (!window.confirm(t('恢复默认引擎安装库？现有引擎会一起迁回默认位置。'))) return
+    await onEnginesRootChange('', true)
+  }
+
+  const changeGodotConfigDir = async (): Promise<void> => {
+    const picked = await onPickFolder()
+    if (!picked || picked === (env?.godotConfigDir ?? '')) return
+    if (
+      !window.confirm(
+        t(
+          '将把 Godot 配置目录（导出模板与编辑器设置）迁移到 {path}，并在默认位置建立目录链接；请先关闭正在运行的 Godot 编辑器。继续？',
+          { path: picked }
+        )
+      )
+    ) {
+      return
+    }
+    await onGodotConfigRootChange(picked)
+  }
+
+  const resetGodotConfigDir = async (): Promise<void> => {
+    if (!window.confirm(t('恢复 Godot 默认配置目录？会把数据迁回默认位置并移除目录链接。'))) return
+    await onGodotConfigRootChange('')
   }
 
   return (
@@ -115,8 +191,13 @@ export function SettingsPage({
         </div>
       </div>
 
-      <div className="section-title">{t('额外引擎搜索目录')}</div>
+      <div className="section-title">{t('引擎搜索目录')}</div>
       <div className="panel">
+        <div className="row">
+          <div className="row-sub" style={{ whiteSpace: 'normal' }}>
+            {t('扫描本机时只检查 Hub 引擎库和这里添加的目录，不会再去扫描下载、桌面、文档等位置；单个引擎也可以直接在「引擎」页用「添加本地 exe / Godot.app」登记。')}
+          </div>
+        </div>
         {settings.extraEngineRoots.map((root) => (
           <div className="row" key={root}>
             <div className="row-main">
@@ -138,32 +219,11 @@ export function SettingsPage({
           <button className="btn small" onClick={addEngineRoot}>
             <IconFolder /> {t('添加目录')}
           </button>
-          <span className="badge">
-            {t('默认还会扫描 Downloads / Desktop / Documents / Program Files / 各磁盘的 Godot 目录')}
-          </span>
         </div>
       </div>
 
       <div className="section-title">{t('扫描与启动')}</div>
       <div className="panel">
-        <div className="row">
-          <div className="row-main">
-            <div className="row-title">{t('目录扫描深度')}</div>
-            <div className="row-sub">{t('深层嵌套会拖慢扫描，一般 3–4 层够用')}</div>
-          </div>
-          <div className="chips">
-            {[2, 3, 4, 5].map((depth) => (
-              <button
-                key={depth}
-                className={`chip ${settings.scanDepth === depth ? 'active' : ''}`}
-                onClick={() => onSave({ scanDepth: depth })}
-              >
-                {depth}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div className="row">
           <div className="row-main">
             <div className="row-title">{t('版本不匹配时二次确认')}</div>
@@ -200,7 +260,7 @@ export function SettingsPage({
       <div className="panel">
         <div className="row">
           <div className="row-main">
-            <div className="row-title">{t('JDK / Android SDK / Gradle 安装目录')}</div>
+            <div className="row-title">{t('Hub 组件目录')}</div>
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
               {t('{dir} · 当前占用 {size}', { dir: componentsDir, size: formatBytes(componentsBytes) })}
             </div>
@@ -217,7 +277,7 @@ export function SettingsPage({
         <div className="row">
           <div className="row-sub" style={{ whiteSpace: 'normal' }}>
             {t(
-              '默认放在系统盘；空间紧张时可以指到 D 盘等其它磁盘。更换位置时会询问是否把已有组件一起迁移，迁移完成后旧目录会被删除。'
+              '这里只存放 Hub 代下载的 Android 构建工具（JDK 17 / Android SDK / Gradle）。Windows / macOS / Web / iOS 导出不需要额外组件；Godot 引擎在「引擎」页管理，导出模板在 Godot 配置目录，都不在这里。'
             )}
           </div>
         </div>
@@ -232,6 +292,16 @@ export function SettingsPage({
               {configFile}
             </div>
           </div>
+          <div className="row-actions">
+            {dataRootCustom && (
+              <button className="btn small ghost" onClick={() => void resetDataDir()}>
+                {t('恢复默认')}
+              </button>
+            )}
+            <button className="btn small" onClick={() => void changeDataDir()}>
+              {t('更改位置')}
+            </button>
+          </div>
         </div>
         <div className="row">
           <div className="row-main">
@@ -240,6 +310,16 @@ export function SettingsPage({
               {enginesDir}
             </div>
           </div>
+          <div className="row-actions">
+            {enginesRootCustom && (
+              <button className="btn small ghost" onClick={() => void resetEnginesDir()}>
+                {t('恢复默认')}
+              </button>
+            )}
+            <button className="btn small" onClick={() => void changeEnginesDir()}>
+              {t('更改位置')}
+            </button>
+          </div>
         </div>
         <div className="row">
           <div className="row-main">
@@ -247,6 +327,49 @@ export function SettingsPage({
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
               {env?.godotConfigDir ?? '—'}
             </div>
+          </div>
+          <div className="row-actions">
+            {godotConfigCustom && (
+              <button className="btn small ghost" onClick={() => void resetGodotConfigDir()}>
+                {t('恢复默认')}
+              </button>
+            )}
+            <button className="btn small" onClick={() => void changeGodotConfigDir()}>
+              {t('更改位置')}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="section-title">{t('软件更新')}</div>
+      <div className="panel">
+        <div className="row">
+          <div className="row-main">
+            <div className="row-title">
+              {t('当前版本 v{version}', { version: updateInfo?.currentVersion ?? '0.1.0' })}
+            </div>
+            <div className="row-sub">
+              {updateInfo?.hasUpdate && updateInfo.latestVersion
+                ? t('GitHub 上有新版本 v{version}', { version: updateInfo.latestVersion })
+                : updateInfo
+                  ? updateInfo.latestVersion
+                    ? t('已是最新版本')
+                    : t('GitHub 上暂时没有公开版本')
+                  : t('启动时自动检查 GitHub Releases；发现新版本会在顶部提示')}
+            </div>
+          </div>
+          <div className="row-actions">
+            {updateInfo?.hasUpdate && (
+              <button
+                className="btn small primary"
+                onClick={() => void onOpenUrl(updateInfo.releaseUrl)}
+              >
+                {t('前往下载')}
+              </button>
+            )}
+            <button className="btn small" disabled={updateChecking} onClick={onCheckUpdate}>
+              {updateChecking ? t('检查中…') : t('检查更新')}
+            </button>
           </div>
         </div>
       </div>

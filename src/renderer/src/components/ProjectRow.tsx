@@ -2,15 +2,22 @@ import type { JSX, KeyboardEvent, MouseEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Engine, Project } from '../../../shared/types'
+import { formatBytes } from '../../../shared/parsers'
 import { useLocale, useT } from '../i18n'
 import { relativeTime } from '../lib/format'
-import { IconChevronRight, IconDots, IconFolder, IconStar, IconTerminal, IconTrash, IconX } from './icons'
+import { IconCheck, IconChevronRight, IconDots, IconFolder, IconStar, IconTerminal, IconTrash, IconX } from './icons'
 
 interface Props {
   project: Project
   engine?: Engine
   /** 图标 data URL：由列表页按需从后端批量拉取后透传，不在 Project 里 */
   icon?: string
+  /** 项目占用空间（字节，不含生成目录）；还没统计完时是 undefined */
+  sizeBytes?: number
+  /** 处于多选模式时才显示复选框，点击整行切换选中而不是打开项目 */
+  selectable: boolean
+  selected: boolean
+  onToggleSelect: (project: Project) => void
   onOpen: (project: Project) => void
   onReveal: (project: Project) => void
   onEditArgs: (project: Project) => void
@@ -26,6 +33,10 @@ export function ProjectRow({
   project,
   engine,
   icon,
+  sizeBytes,
+  selectable,
+  selected,
+  onToggleSelect,
   onOpen,
   onReveal,
   onEditArgs,
@@ -85,7 +96,10 @@ export function ProjectRow({
     }
   }, [menu])
 
-  const open = (): void => onOpen(project)
+  const open = (): void => {
+    if (selectable) onToggleSelect(project)
+    else onOpen(project)
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -101,7 +115,7 @@ export function ProjectRow({
 
   return (
     <div
-      className="row project-row"
+      className={`row project-row ${selectable && selected ? 'selected' : ''}`}
       role="button"
       tabIndex={0}
       onClick={open}
@@ -110,6 +124,14 @@ export function ProjectRow({
     >
       <span className="project-thumb">
         {icon ? <img src={icon} alt="" /> : <span className="fallback">{initials}</span>}
+        {selectable && (
+          <span
+            className={`thumb-check ${selected ? 'on' : ''}`}
+            aria-label={t('选择 {name}', { name: project.name })}
+          >
+            {selected && <IconCheck />}
+          </span>
+        )}
       </span>
 
       <div className="row-main">
@@ -124,7 +146,14 @@ export function ProjectRow({
           )}
           {project.missing && <span className="badge danger">{t('目录缺失')}</span>}
         </div>
-        <div className="row-sub path">{project.path}</div>
+        <div className="row-sub meta-line">
+          <span className="path">{project.path}</span>
+          {typeof sizeBytes === 'number' && (
+            <span className="row-size" title={t('项目占用（不含 .godot / .git 等生成目录）')}>
+              {formatBytes(sizeBytes)}
+            </span>
+          )}
+        </div>
         {project.args && (
           <div className="row-sub args-line" title={t('启动参数：{args}', { args: project.args })}>
             <span className="args-tag">{t('参数')}</span>
@@ -135,25 +164,29 @@ export function ProjectRow({
 
       <div className="row-actions">
         <span className="row-time">{relativeTime(project.lastOpenedAt, t, locale)}</span>
-        <button
-          className="btn small ghost"
-          onClick={(event) => {
-            event.stopPropagation()
-            open()
-          }}
-        >
-          <IconFolder /> {t('打开项目')}
-        </button>
-        <button
-          ref={kebabRef}
-          className={`btn small ghost kebab ${menu ? 'active' : ''}`}
-          title={t('更多操作')}
-          aria-haspopup="menu"
-          aria-expanded={Boolean(menu)}
-          onClick={toggleMenu}
-        >
-          <IconDots />
-        </button>
+        {!selectable && (
+          <>
+            <button
+              className="btn small ghost"
+              onClick={(event) => {
+                event.stopPropagation()
+                open()
+              }}
+            >
+              <IconFolder /> {t('打开项目')}
+            </button>
+            <button
+              ref={kebabRef}
+              className={`btn small ghost kebab ${menu ? 'active' : ''}`}
+              title={t('更多操作')}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(menu)}
+              onClick={toggleMenu}
+            >
+              <IconDots />
+            </button>
+          </>
+        )}
       </div>
 
       {menu &&

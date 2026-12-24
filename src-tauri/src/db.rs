@@ -65,6 +65,11 @@ impl Db {
         self.data.engines.clone()
     }
 
+    /// 数据目录切换后，把配置文件的读写位置改到新目录
+    pub fn relocate(&mut self, file: PathBuf) {
+        self.file = file;
+    }
+
     pub fn projects(&self) -> Vec<Project> {
         self.data.projects.clone()
     }

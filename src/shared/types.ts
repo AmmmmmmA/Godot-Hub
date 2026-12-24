@@ -54,11 +54,27 @@ export interface GitInfo {
   remote?: string
 }
 
+export interface RootChangeResult {
+  from: string
+  to: string
+  movedBytes: number
+}
+
+export interface UpdateInfo {
+  currentVersion: string
+  latestVersion?: string
+  hasUpdate: boolean
+  releaseUrl: string
+  downloadUrl?: string
+  downloadSize?: number
+  publishedAt?: string
+  notes?: string
+}
+
 /** 用户意图：设置页里能改、会被持久化到 godothub.json 的偏好。现场状态（目录是否存在、占多少空间）不放这里，放 EnvReport */
 export interface Settings {
   projectRoots: string[]
   extraEngineRoots: string[]
-  scanDepth: number
   theme: 'dark' | 'light'
   /** 界面语言；首次启动按系统语言定，之后以用户选择为准 */
   language: Locale
@@ -67,6 +83,8 @@ export interface Settings {
   closeToTray: boolean
   /** 组件库（JDK / Android SDK / Gradle）位置，空字符串表示默认 %LOCALAPPDATA%\GodotHub\components */
   componentsRoot: string
+  enginesRoot: string
+  godotConfigRoot: string
 }
 
 export interface ExportTemplate {
@@ -95,6 +113,8 @@ export interface EnvReport {
   /** 用户主目录与 Hub 配置目录：界面显示真实路径，不再写死 %APPDATA% */
   homeDir: string
   appDataDir: string
+  enginesDir: string
+  dataRootCustom?: boolean
   dotnet: { sdkCount: number; versions: string[]; path?: string }
   exportTemplates: ExportTemplate[]
   jdk: {

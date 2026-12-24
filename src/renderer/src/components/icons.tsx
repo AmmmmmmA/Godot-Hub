@@ -20,6 +20,12 @@ export const IconDots = (): JSX.Element => (
   </svg>
 )
 
+export const IconCheck = (): JSX.Element => (
+  <svg {...base}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+)
+
 export const IconChevronRight = (): JSX.Element => (
   <svg {...base}>
     <path d="M9 5l7 7-7 7" />

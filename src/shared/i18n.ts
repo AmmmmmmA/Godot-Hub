@@ -136,6 +136,31 @@ const EN: Record<string, string> = {
   '启动参数：{args}': 'Launch arguments: {args}',
   '未绑定引擎': 'No engine bound',
   '{version} 未绑定': '{version} (unbound)',
+  '默认排序': 'Default order',
+  '最近打开': 'Recently opened',
+  '名称': 'Name',
+  '占用空间': 'Size',
+  '多选': 'Multi-select',
+  '完成多选': 'Done selecting',
+  '全选': 'Select all',
+  '全选当前列表': 'Select all items in the current list',
+  '排序方式': 'Sort by',
+  '已选 {count} 项': '{count} item selected|{count} items selected',
+  '取消选择': 'Clear selection',
+  '移除所选': 'Remove selected',
+  '删除所选': 'Delete selected',
+  '选择 {name}': 'Select {name}',
+  '项目占用（不含 .godot / .git 等生成目录）':
+    'Project size (excluding generated folders such as .godot / .git)',
+  '从列表中移除所选 {count} 个项目？\n\n只取消 Godot Hub 的登记，磁盘上的项目文件不会被删除。':
+    'Remove the {count} selected projects from the list?\n\nThis only unregisters them from Godot Hub; files on disk are kept.',
+  '删除所选 {count} 个项目及整个目录？\n\n{names}\n\n目录会移入回收站，可用「还原」找回；在 Hub 内无法撤销。':
+    'Delete the {count} selected projects and their folders?\n\n{names}\n\nFolders go to the recycle bin and can be restored there; this cannot be undone inside the Hub.',
+  '已删除 {count} 个项目，目录已移入回收站':
+    '{count} project deleted; folders moved to the recycle bin|{count} projects deleted; folders moved to the recycle bin',
+  '已移除 {count} 个项目，磁盘文件保留':
+    '{count} project removed; files on disk kept|{count} projects removed; files on disk kept',
+  '完成 {done} 个，{failed} 个失败：{names}': '{done} done, {failed} failed: {names}',
 
   // ── 项目抽屉 ────────────────────────────────────────────
   '引擎绑定': 'Engine binding',
@@ -176,8 +201,9 @@ const EN: Record<string, string> = {
   '添加本地 Godot.app': 'Add local Godot.app',
   '{count} 个引擎': '{count} engine|{count} engines',
   '引擎库是空的': 'No engines yet',
-  '先扫描本机已有的 Godot，或从官方下载一个新版本。':
-    'Scan for installed Godot builds, or download one from the official site.',
+  '先从官方下载一个版本，或用「添加本地 exe / Godot.app」登记本机已有的引擎。':
+    'Download a version from the official site first, or use "Add local exe / Godot.app" to register an existing engine on this machine.',
+  '扫描 Hub 引擎库与设置里的引擎搜索目录': 'Scan the Hub engine library and the engine search folders in Settings',
   '文件缺失': 'File missing',
   '管理': 'Manage',
   '管理模块': 'Manage modules',
@@ -430,13 +456,11 @@ const EN: Record<string, string> = {
   '还没有配置。添加后「扫描目录」会在这些根目录下递归查找 project.godot。':
     'Nothing configured yet. Once added, "Scan folders" looks for project.godot under these roots.',
   '添加根目录': 'Add root',
-  '额外引擎搜索目录': 'Extra engine search folders',
+  '引擎搜索目录': 'Engine search folders',
+  '扫描本机时只检查 Hub 引擎库和这里添加的目录，不会再去扫描下载、桌面、文档等位置；单个引擎也可以直接在「引擎」页用「添加本地 exe / Godot.app」登记。':
+    'Scanning checks only the Hub engine library and the folders added here; Downloads, Desktop, Documents and similar locations are no longer scanned automatically. For a single engine, use "Add local exe / Godot.app" on the Engines page.',
   '添加目录': 'Add folder',
-  '默认还会扫描 Downloads / Desktop / Documents / Program Files / 各磁盘的 Godot 目录':
-    'Also scans Downloads / Desktop / Documents / Program Files / <drive>:\\Godot by default',
   '扫描与启动': 'Scanning and launch',
-  '目录扫描深度': 'Scan depth',
-  '深层嵌套会拖慢扫描，一般 3–4 层够用': 'Deep nesting slows scans down; 3–4 levels is usually enough',
   '版本不匹配时二次确认': 'Confirm on version mismatch',
   '用错引擎打开会触发全量资源重新导入，建议保持开启':
     'Opening with the wrong engine reimports everything, so keep this on',
@@ -447,17 +471,70 @@ const EN: Record<string, string> = {
   '点关闭只隐藏窗口，下载与运行中的项目继续；托盘菜单里选「退出」才结束进程':
     'Closing only hides the window; downloads and running projects continue. Choose "Quit" in the tray menu to exit.',
   '组件库位置': 'Components folder',
-  'JDK / Android SDK / Gradle 安装目录': 'JDK / Android SDK / Gradle install folder',
+  'Hub 组件目录': 'Hub components folder',
   '{dir} · 当前占用 {size}': '{dir} · using {size}',
   '更改位置': 'Change location',
-  '默认放在系统盘；空间紧张时可以指到 D 盘等其它磁盘。更换位置时会询问是否把已有组件一起迁移，迁移完成后旧目录会被删除。':
-    'Defaults to the system drive; point it at another drive when space is tight. Changing it asks whether to move existing components; the old folder is deleted afterwards.',
+  '这里只存放 Hub 代下载的 Android 构建工具（JDK 17 / Android SDK / Gradle）。Windows / macOS / Web / iOS 导出不需要额外组件；Godot 引擎在「引擎」页管理，导出模板在 Godot 配置目录，都不在这里。':
+    'Holds only the Android build tools downloaded by the Hub (JDK 17 / Android SDK / Gradle). Windows / macOS / Web / iOS exports need no extra components; Godot engines are managed on the Engines page, and export templates live in the Godot config folder, so neither is stored here.',
   '把现有组件（{size}）一起迁移到新位置？\n\n确定：复制到新位置并删除旧内容\n取消：只改位置，旧组件留在 {dir}':
     'Move the existing components ({size}) to the new location?\n\nOK: copy them over and delete the old ones\nCancel: only change the path, leaving them in {dir}',
   '数据位置': 'Data locations',
+  '恢复默认': 'Restore default',
   '配置与索引': 'Config and index',
   '引擎安装库': 'Engine library',
   'Godot 配置目录（导出模板写入处）': 'Godot config folder (where export templates go)',
+  '将把配置与索引（godothub.json、图标与下载缓存）迁移到 {path}，原目录内容会被删除；请先等待下载任务结束。继续？':
+    'Move the config and index (godothub.json, icons and download cache) to {path}? The old folder contents will be removed. Wait for downloads to finish first. Continue?',
+  '恢复默认数据目录？会把配置与索引迁回默认位置。':
+    'Restore the default data folder? Config and index will be moved back to the default location.',
+  '把现有引擎一起迁移到新位置？\n\n确定：复制到新位置并删除旧文件\n取消：只改位置，旧引擎留在原处':
+    'Move existing engines to the new location?\n\nOK: copy them over and delete the old files\nCancel: only change the path and leave old engines where they are',
+  '恢复默认引擎安装库？现有引擎会一起迁回默认位置。':
+    'Restore the default engine library? Existing engines will be moved back to the default location.',
+  '将把 Godot 配置目录（导出模板与编辑器设置）迁移到 {path}，并在默认位置建立目录链接；请先关闭正在运行的 Godot 编辑器。继续？':
+    'Move the Godot config folder (export templates and editor settings) to {path} and create a directory link at the default location? Close any running Godot editor first. Continue?',
+  '恢复 Godot 默认配置目录？会把数据迁回默认位置并移除目录链接。':
+    'Restore the default Godot config folder? Data will be moved back and the directory link removed.',
+  '数据目录没有变化': 'Data folder unchanged',
+  '已迁移 {size} 到 {to}': 'Moved {size} to {to}',
+  '引擎安装库位置没有变化': 'Engine library location unchanged',
+  '引擎安装库已切换到 {to}，旧引擎留在原处':
+    'Engine library switched to {to}; existing engines were left in place',
+  'Godot 配置目录没有变化': 'Godot config folder unchanged',
+  'Godot 配置目录已恢复默认（{to}）': 'Godot config folder restored to default ({to})',
+  'Godot 配置目录已切换到 {to}': 'Godot config folder switched to {to}',
+  '位置必须是绝对路径': 'The location must be an absolute path',
+  '请选择数据目录': 'Choose a data folder',
+  '请先等待或取消正在进行的下载任务，再更改数据目录':
+    'Wait for or cancel active download jobs before changing the data folder',
+  '新位置不能位于旧目录内部（或反过来）':
+    'The new location cannot be inside the old folder (or vice versa)',
+  '目标目录必须为空，请换一个空文件夹':
+    'The target folder must be empty; choose an empty folder',
+  '请选择引擎安装库位置': 'Choose an engine library folder',
+  '请先等待或取消正在进行的下载任务，再更改引擎安装库':
+    'Wait for or cancel active download jobs before changing the engine library',
+  '请选择 Godot 配置目录': 'Choose a Godot config folder',
+  '新位置不能位于 Godot 默认配置目录内部（或反过来）':
+    'The new location cannot be inside the default Godot config folder (or vice versa)',
+  '备份原 Godot 配置目录失败：{error}': 'Failed to back up the original Godot config folder: {error}',
+  '创建目录链接失败：{error}': 'Failed to create the directory link: {error}',
+  '默认配置目录非空，无法自动迁回；请把文件手动移回默认目录':
+    'The default config folder is not empty, so it cannot be restored automatically; move the files back manually',
+  '数据目录必须是绝对路径': 'The data folder must be an absolute path',
+  '软件更新': 'Software update',
+  '当前版本 v{version}': 'Current version v{version}',
+  'GitHub 上有新版本 v{version}': 'New version v{version} is available on GitHub',
+  '已是最新版本': 'You are up to date',
+  'GitHub 上暂时没有公开版本': 'No public release on GitHub yet',
+  '启动时自动检查 GitHub Releases；发现新版本会在顶部提示':
+    'Checks GitHub Releases on startup; a banner appears at the top when a new version is available',
+  '检查更新': 'Check for updates',
+  '前往下载': 'Download',
+  '忽略': 'Dismiss',
+  '发现新版本 v{version}': 'New version v{version} is available',
+  '检查更新失败：{error}': 'Update check failed: {error}',
+  '仅支持 https 链接': 'Only https links are supported',
 
   // ── 工具链页 ───────────────────────────────────────────
   '正在检查环境…': 'Checking the environment…',

@@ -3,6 +3,7 @@
 
 use once_cell::sync::Lazy;
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -53,7 +54,7 @@ pub fn local() -> PathBuf {
     roaming()
 }
 
-pub fn app_data_dir() -> PathBuf {
+pub fn default_app_data_dir() -> PathBuf {
     roaming().join("GodotHub")
 }
 
@@ -61,8 +62,107 @@ pub fn local_data_dir() -> PathBuf {
     local().join("GodotHub")
 }
 
-pub fn engines_dir() -> PathBuf {
+pub fn default_engines_dir() -> PathBuf {
     local_data_dir().join("engines")
+}
+
+/// 配置与索引目录：默认 %APPDATA%\GodotHub，可在设置页改到任意目录。
+/// 自定义位置记录在默认目录的 `data-root.txt` 里（指针文件），启动时先读它再加载配置。
+static DATA_ROOT: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
+
+fn data_root_pointer() -> PathBuf {
+    default_app_data_dir().join("data-root.txt")
+}
+
+pub fn init_data_root() {
+    let Ok(text) = fs::read_to_string(data_root_pointer()) else {
+        return;
+    };
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let path = PathBuf::from(trimmed);
+    if path.is_absolute() && fs::create_dir_all(&path).is_ok() {
+        if let Ok(mut guard) = DATA_ROOT.write() {
+            *guard = Some(path);
+        }
+    }
+}
+
+/// 写入 / 清除配置目录指针；root 为空表示恢复默认位置
+pub fn set_data_root(root: &str) -> Result<PathBuf, String> {
+    let trimmed = root.trim();
+    if trimmed.is_empty() {
+        let _ = fs::remove_file(data_root_pointer());
+        if let Ok(mut guard) = DATA_ROOT.write() {
+            *guard = None;
+        }
+        return Ok(default_app_data_dir());
+    }
+    let target = PathBuf::from(trimmed);
+    if !target.is_absolute() {
+        return Err(crate::i18n::t("数据目录必须是绝对路径"));
+    }
+    fs::create_dir_all(&target).map_err(|error| {
+        crate::i18n::t1("该位置不可写：{error}", "error", error)
+    })?;
+    let probe = target.join(".godothub-write-test");
+    fs::write(&probe, "ok").map_err(|error| {
+        crate::i18n::t1("该位置不可写：{error}", "error", error)
+    })?;
+    let _ = fs::remove_file(&probe);
+
+    let pointer = data_root_pointer();
+    if let Some(parent) = pointer.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = pointer.with_extension("txt.tmp");
+    fs::write(&tmp, target.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+    fs::rename(&tmp, &pointer).map_err(|error| error.to_string())?;
+    if let Ok(mut guard) = DATA_ROOT.write() {
+        *guard = Some(target.clone());
+    }
+    Ok(target)
+}
+
+pub fn data_root_is_custom() -> bool {
+    DATA_ROOT
+        .read()
+        .map(|guard| guard.is_some())
+        .unwrap_or(false)
+}
+
+pub fn app_data_dir() -> PathBuf {
+    DATA_ROOT
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(default_app_data_dir)
+}
+
+/// 引擎下载安装库：默认 %LOCALAPPDATA%\GodotHub\engines，可在设置页自定义
+static ENGINES_ROOT: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
+
+pub fn set_engines_root(root: &str) -> PathBuf {
+    let trimmed = root.trim();
+    let next = if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    };
+    if let Ok(mut guard) = ENGINES_ROOT.write() {
+        *guard = next.clone();
+    }
+    next.unwrap_or_else(default_engines_dir)
+}
+
+pub fn engines_dir() -> PathBuf {
+    ENGINES_ROOT
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(default_engines_dir)
 }
 
 pub fn default_components_dir() -> PathBuf {
@@ -115,8 +215,39 @@ pub fn downloads_dir() -> PathBuf {
 }
 
 /// Godot 编辑器自己的配置目录：Windows %APPDATA%\Godot，macOS ~/Library/Application Support/Godot
-pub fn godot_config_dir() -> PathBuf {
+/// 可在设置页自定义；自定义时通过目录链接（Windows junction / macOS symlink）让 Godot 仍从默认路径访问
+pub fn default_godot_config_dir() -> PathBuf {
     roaming().join("Godot")
+}
+
+static GODOT_CONFIG_ROOT: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
+
+pub fn set_godot_config_root(root: &str) -> PathBuf {
+    let trimmed = root.trim();
+    let next = if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    };
+    if let Ok(mut guard) = GODOT_CONFIG_ROOT.write() {
+        *guard = next.clone();
+    }
+    next.unwrap_or_else(default_godot_config_dir)
+}
+
+pub fn godot_config_dir() -> PathBuf {
+    GODOT_CONFIG_ROOT
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(default_godot_config_dir)
+}
+
+pub fn godot_config_is_custom() -> bool {
+    GODOT_CONFIG_ROOT
+        .read()
+        .map(|guard| guard.is_some())
+        .unwrap_or(false)
 }
 
 pub fn export_templates_dir() -> PathBuf {

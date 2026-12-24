@@ -8,30 +8,10 @@ use crate::parsers::{
 use crate::paths::engines_dir;
 use crate::sys::{dir_size, now_ms, read_dir, run_capture};
 use std::collections::{HashMap, HashSet};
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-
-/// 各磁盘根下常见的 Godot 存放目录：Windows 不写死盘符，C/D/E 都试一遍
-#[cfg(windows)]
-fn godot_dirs_on_drives() -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for code in b'C'..=b'Z' {
-        let candidate = PathBuf::from(format!("{}:\\Godot", code as char));
-        if candidate.exists() {
-            found.push(candidate);
-        }
-    }
-    found
-}
-
-/// 各磁盘根下常见的 Godot 存放目录（Windows）
-#[cfg(not(windows))]
-fn godot_dirs_on_drives() -> Vec<PathBuf> {
-    Vec::new()
-}
 
 /// macOS 的 .app 包里的可执行文件：Godot.app/Contents/MacOS/Godot
 /// 不依赖权限位判断（压缩包解压后可能丢可执行位），找到后顺手补齐权限
@@ -87,33 +67,10 @@ pub fn bundle_root(exe_path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// 引擎搜索目录：Hub 自己的引擎库 + 用户在设置里显式添加的目录；
+/// 不再隐式扫描 Downloads / Desktop / Documents / Program Files 等位置
 pub fn default_engine_roots(extra: &[String]) -> Vec<PathBuf> {
-    let home = crate::paths::home_dir();
     let mut candidates: Vec<PathBuf> = vec![engines_dir()];
-
-    #[cfg(windows)]
-    {
-        if let Ok(pf) = env::var("ProgramFiles") {
-            candidates.push(PathBuf::from(pf).join("Godot"));
-        }
-        if let Ok(pf86) = env::var("ProgramFiles(x86)") {
-            candidates.push(PathBuf::from(pf86).join("Godot"));
-        }
-        if let Ok(local) = env::var("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(local).join("Programs"));
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        // 常见位置：/Applications、~/Applications、brew cask 的软链
-        candidates.push(PathBuf::from("/Applications"));
-        candidates.push(home.join("Applications"));
-        candidates.push(PathBuf::from("/opt/homebrew/Caskroom"));
-    }
-    candidates.extend(godot_dirs_on_drives());
-    candidates.push(home.join("Downloads"));
-    candidates.push(home.join("Desktop"));
-    candidates.push(home.join("Documents"));
     for item in extra {
         if !item.trim().is_empty() {
             candidates.push(PathBuf::from(item));

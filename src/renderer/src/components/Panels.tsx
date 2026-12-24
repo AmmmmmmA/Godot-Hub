@@ -105,17 +105,60 @@ export function DownloadsPanel(props: {
 export function LogPanel(props: {
   session: Session
   projectName: string
-  logs: LogLine[]
   onClose: () => void
   onStop: () => void
 }): JSX.Element {
   const t = useT()
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [logs, setLogs] = useState<LogLine[]>([])
+
+  // 日志只订阅在当前可见的日志面板里并批量合入，运行中的高频日志不再重渲染整个 App / 项目页
+  useEffect(() => {
+    const sessionId = props.session.id
+    let cancelled = false
+    setLogs([])
+
+    const pending: LogLine[] = []
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const keyOf = (line: LogLine): string => `${line.at}|${line.stream}|${line.text}`
+    const trim = (lines: LogLine[]): LogLine[] => (lines.length > 2000 ? lines.slice(-2000) : lines)
+
+    const off = window.api.onLog((line) => {
+      if (line.sessionId !== sessionId) return
+      pending.push(line)
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = null
+        const batch = pending.splice(0)
+        if (!batch.length) return
+        setLogs((prev) => trim(prev.concat(batch)))
+      }, 80)
+    })
+
+    // 打开面板时补齐后端环形缓冲里的历史日志；与实时事件的边界按内容去重，避免漏行或重复
+    window.api
+      .logs(sessionId)
+      .then((history) => {
+        if (cancelled || !history.length) return
+        setLogs((prev) => {
+          const seen = new Set(history.map(keyOf))
+          const extra = prev.filter((line) => !seen.has(keyOf(line)))
+          return trim(history.concat(extra))
+        })
+      })
+      .catch(() => {})
+
+    return () => {
+      cancelled = true
+      off()
+      if (timer) clearTimeout(timer)
+    }
+  }, [props.session.id])
 
   useEffect(() => {
     const el = bodyRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [props.logs.length])
+  }, [logs.length])
 
   return (
     <div className="log-panel">
@@ -140,8 +183,8 @@ export function LogPanel(props: {
         </button>
       </div>
       <div className="log-body" ref={bodyRef}>
-        {props.logs.length === 0 && <div className="log-line system">{t('等待引擎输出…')}</div>}
-        {props.logs.map((line, index) => (
+        {logs.length === 0 && <div className="log-line system">{t('等待引擎输出…')}</div>}
+        {logs.map((line, index) => (
           <div key={index} className={`log-line ${line.stream}`}>
             {line.text}
           </div>
