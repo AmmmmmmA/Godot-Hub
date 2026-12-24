@@ -19,7 +19,7 @@ jobs:
             os: windows-latest
             args: ''
           - name: macos-universal
-            os: macos-14
+            os: macos-15
             # 通用二进制：一个 .dmg 同时支持 Apple Silicon 与 Intel
             args: '--target universal-apple-darwin'
     runs-on: ${{ matrix.os }}
